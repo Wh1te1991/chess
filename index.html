@@ -109,6 +109,18 @@
   .player-bar.turn .ava { box-shadow: 0 0 0 2px var(--accent), 0 0 10px var(--accent); }
   .player-bar .pname { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .player-bar .pinfo { margin-left: auto; color: var(--hint); font-size: 13px; white-space: nowrap; }
+  /* шахматные часы у имени */
+  .player-bar { position: relative; }
+  .pclock { flex: 0 0 auto; min-width: 64px; text-align: center; font: 700 17px/1 ui-monospace, 'Consolas', monospace;
+    padding: 6px 8px; border-radius: 8px; background: rgba(127, 127, 127, .16); color: var(--hint); font-variant-numeric: tabular-nums; }
+  .pclock.on { background: rgba(255, 46, 180, .22); color: #ffe3f6;
+    box-shadow: 0 0 0 1.5px #ff5ad9, 0 0 10px rgba(255, 40, 200, .65); }
+  .pclock.low { color: #fff; background: rgba(255, 34, 56, .45); box-shadow: 0 0 0 1.5px #ff2238, 0 0 12px rgba(255, 34, 56, .8); }
+  .pclock.low.on { animation: clockPulse 1s ease-in-out infinite; }
+  @keyframes clockPulse { 50% { box-shadow: 0 0 0 1.5px #ff2238, 0 0 22px rgba(255, 34, 56, 1); } }
+  .cbar { position: absolute; left: 2px; right: 2px; bottom: 0; height: 3px; border-radius: 2px; background: rgba(127, 127, 127, .18); overflow: hidden; }
+  .cbar > div { height: 100%; width: 100%; background: linear-gradient(90deg, #c026d3, #ff5ad9); box-shadow: 0 0 6px #ff3cc8; transition: width .2s linear; }
+  .cbar.low > div { background: #ff2238; box-shadow: 0 0 6px #ff2238; }
   .pname-input { font: inherit; font-weight: 700; color: var(--fg); background: transparent; border: 0;
     border-bottom: 1px dashed rgba(127,127,127,.5); padding: 2px 0; width: 10em; min-width: 0; }
   .pname-input:focus { outline: none; border-bottom-color: var(--accent); }
@@ -276,6 +288,10 @@
         <option value="random">Случайный цвет</option>
       </select>
     </div>
+    <div class="row">
+      <label class="small">Время</label>
+      <select id="tc" class="tc-select"></select>
+    </div>
   </div>
 
   <!-- Настройки задач -->
@@ -297,6 +313,7 @@
     <div class="card" style="margin:0 0 8px" id="friendLobby">
       <div id="friendText" style="margin-bottom:6px">Пригласите друга из Telegram: он откроет ссылку, и вы сыграете вдвоём.
         <span class="info">Оба должны держать приложение открытым во время партии.</span></div>
+      <div class="row"><label class="small">Время</label><select id="tcFriend" class="tc-select"></select></div>
       <button id="btnInvite" class="main" style="width:100%">📨 Пригласить друга</button>
       <button id="btnRejoin" class="hidden" style="width:100%;margin-top:6px">🔄 Переподключиться</button>
       <div id="inviteBox" class="hidden" style="margin-top:8px">
@@ -328,6 +345,8 @@
   <div class="player-bar" id="barTop">
     <span class="ava" id="topAva">🤖</span><span class="pname" id="topName">Компьютер</span>
     <span class="pinfo" id="topInfo"></span>
+    <span class="pclock hidden" id="topClock"></span>
+    <div class="cbar hidden" id="topCbar"><div></div></div>
   </div>
   <div class="evalbar" id="evalbarWrap" title="Оценка позиции"><div id="evalbar"></div></div>
   <div class="board-wrap">
@@ -339,6 +358,8 @@
     <input id="myName" class="pname-input" maxlength="20" placeholder="Ваш никнейм" autocomplete="off">
     <span class="edit-hint">✏️</span>
     <span class="pinfo" id="bottomInfo"></span>
+    <span class="pclock hidden" id="bottomClock"></span>
+    <div class="cbar hidden" id="bottomCbar"><div></div></div>
   </div>
   <div id="lessonQuiz" class="quiz hidden"></div>
   <div id="lessonDone" class="lesson-done hidden"></div>
@@ -590,10 +611,11 @@ function strengthFor(elo) {
 function saveRating() { try { localStorage.setItem('chess_rating', JSON.stringify(rating)); } catch (e) {} }
 // Учитываем результат законченной партии (только в режиме «Авто»)
 function rateFinishedGame() {
-  if (rated || !game.isGameOver() || gameElo.n === 0) return;
+  if (rated || !playOver() || gameElo.n === 0) return;
   rated = true;
   const opp = gameElo.sum / gameElo.n;
-  const score = game.isCheckmate() ? (game.turn() !== playerColor ? 1 : 0) : 0.5;
+  const score = pclock && pclock.flag ? (pclock.flag === playerColor ? 0 : 1)
+    : game.isCheckmate() ? (game.turn() !== playerColor ? 1 : 0) : 0.5;
   const expected = 1 / (1 + Math.pow(10, (opp - rating.elo) / 400));
   const k = rating.games < 10 ? 60 : 32;
   const before = rating.elo;
@@ -604,12 +626,110 @@ function rateFinishedGame() {
   setInfo(`Ваш рейтинг: ${before} → ${rating.elo} (${d >= 0 ? '+' : ''}${d}). Следующая партия подстроится под вас.`);
 }
 
+// ---------- Шахматные часы ----------
+const TC_LIST = [['none', '∞ Без часов'], ['10+0', '⏱ 10 минут'], ['10+5', '⏱ 10 мин + 5 сек за ход'],
+  ['5+0', '⚡ 5 минут'], ['3+0', '⚡ 3 минуты'], ['2+0', '🔥 2 минуты'], ['1+0', '🔥 1 минута']];
+for (const id of ['tc', 'tcFriend']) $(id).innerHTML = TC_LIST.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+{ let saved = 'none'; try { saved = localStorage.getItem('chess_tc') || 'none'; } catch (e) {}
+  if (!TC_LIST.some(([v]) => v === saved)) saved = 'none';
+  $('tc').value = saved; $('tcFriend').value = saved; }
+const tcLabel = (id) => (TC_LIST.find(([v]) => v === id) || [, ''])[1];
+function newClock(id) {
+  if (!id || id === 'none') return null;
+  const [m, s] = String(id).split('+').map(Number);
+  if (!(m > 0)) return null;
+  return { id, base: m * 60000, inc: (s || 0) * 1000, w: m * 60000, b: m * 60000, run: null, since: 0, flag: null };
+}
+const clockLeft = (c, col) => c[col] - (c.run === col ? Date.now() - c.since : 0);
+// Игрок сделал ход: его время останавливается (+ добавка), запускаются часы соперника.
+// Первый ход белых бесплатный — часы стартуют после него.
+function clockPress(c, mover) {
+  if (!c || c.flag) return;
+  const now = Date.now();
+  if (c.run === mover) c[mover] = Math.max(0, c[mover] - (now - c.since)) + c.inc;
+  c.run = mover === 'w' ? 'b' : 'w'; c.since = now;
+}
+function clockStop(c) { if (c && c.run) { c[c.run] = Math.max(0, clockLeft(c, c.run)); c.run = null; } }
+const clockSnap = (c) => c && { ...c, w: Math.max(0, clockLeft(c, 'w')), b: Math.max(0, clockLeft(c, 'b')), since: 0 };
+const clockRestore = (s) => (s && s.base ? { ...s, since: Date.now() } : null);
+function fmtClock(ms) {
+  ms = Math.max(0, ms);
+  if (ms < 10000) return (Math.floor(ms / 100) / 10).toFixed(1); // последние 10 секунд — с десятыми
+  const t = Math.ceil(ms / 1000);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
+let pclock = null; // часы партии с компьютером
+const playOver = () => game.isGameOver() || !!(pclock && pclock.flag);
+
+function renderClocks() {
+  let c = null, topCol = 'b', botCol = 'w';
+  if (mode === 'play') { c = pclock; botCol = playerColor; }
+  else if (mode === 'friend') { c = net.game ? net.clock : null; botCol = net.color; }
+  topCol = botCol === 'w' ? 'b' : 'w';
+  for (const [pos, col] of [['top', topCol], ['bottom', botCol]]) {
+    const el = $(pos + 'Clock'), bar = $(pos + 'Cbar');
+    el.classList.toggle('hidden', !c); bar.classList.toggle('hidden', !c);
+    if (!c) continue;
+    const left = clockLeft(c, col), low = left < Math.min(20000, c.base * 0.2);
+    el.textContent = c.flag === col ? '0:00' : fmtClock(left);
+    el.classList.toggle('on', c.run === col);
+    el.classList.toggle('low', low);
+    bar.classList.toggle('low', low);
+    bar.firstChild.style.width = clamp(left / c.base * 100, 0, 100).toFixed(1) + '%';
+  }
+}
+// Время вышло в партии с компьютером
+function playFlag(col) {
+  clockStop(pclock); pclock[col] = 0; pclock.flag = col;
+  gameToken++; thinking = false;
+  const youLost = col === playerColor;
+  haptic('heavy');
+  if (isAuto()) rateFinishedGame();
+  syncBoard();
+  if (mode === 'play') { SFX.gameOver(0.05); fxBanner('GAME OVER', youLost ? 'Время вышло — победил компьютер' : 'У компьютера вышло время — вы победили! 🎉', 100, 'over'); }
+}
+// Время вышло в партии с другом (loser — цвет того, у кого кончилось время)
+function friendFlag(loser, tell) {
+  if (!net.game || net.over) return;
+  if (net.clock) { clockStop(net.clock); net.clock[loser] = 0; net.clock.flag = loser; }
+  const youLost = loser === net.color;
+  net.over = youLost ? `Время вышло. Победил ${net.oppName}.` : `У ${net.oppName} закончилось время. Вы выиграли! 🎉`;
+  if (tell) net.send({ t: 'flag', loser });
+  haptic('heavy'); renderFriend();
+  if (mode === 'friend') { SFX.gameOver(0.05); fxBanner('GAME OVER', youLost ? 'Время вышло — победил ' + net.oppName : 'У соперника вышло время — вы победили! 🎉', 100, 'over'); }
+}
+function clockTick() {
+  if (pclock && pclock.run && !pclock.flag && !game.isGameOver() && clockLeft(pclock, pclock.run) <= 0) playFlag(pclock.run);
+  const c = net.clock;
+  if (c && c.run && !c.flag && net.game && !net.over && !net.game.isGameOver()) {
+    const left = clockLeft(c, c.run);
+    if (c.run === net.color && left <= 0) friendFlag(net.color, true);           // у меня кончилось время
+    else if (c.run !== net.color && left <= -2500) friendFlag(c.run, true);       // соперник молчит, хотя его время вышло
+  }
+  if (mode === 'play' || mode === 'friend') renderClocks();
+}
+setInterval(clockTick, 100);
+function onTcChange(id) {
+  try { localStorage.setItem('chess_tc', id); } catch (e) {}
+  $('tc').value = id; $('tcFriend').value = id;
+}
+$('tc').onchange = () => {
+  onTcChange($('tc').value);
+  if (game.history().length === 0 && !thinking) { pclock = newClock($('tc').value); syncBoard(); setInfo(`Время: ${tcLabel($('tc').value)}.`); }
+  else setInfo('Новое время включится в следующей партии — нажмите «Новая партия».');
+};
+$('tcFriend').onchange = () => {
+  onTcChange($('tcFriend').value);
+  friendMsg(net.game && !net.over && !net.game.isGameOver() ? 'Новое время включится в следующей партии (реванш).' : `Время: ${tcLabel($('tcFriend').value)}.`);
+};
+
 function saveGame() {
   try {
     localStorage.setItem('chess_game', JSON.stringify({ pgn: game.pgn(), playerColor, level: $('level').value,
-      liveAdj, gameElo, rated }));
+      liveAdj, gameElo, rated, clock: clockSnap(pclock) }));
   } catch (e) {}
 }
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
 function loadGame() {
   try {
     const s = JSON.parse(localStorage.getItem('chess_game') || 'null');
@@ -618,6 +738,7 @@ function loadGame() {
     playerColor = s.playerColor || 'w';
     if (s.level && 'liveAdj' in s) $('level').value = s.level; // старые сохранения → включаем «Авто»
     liveAdj = s.liveAdj || 0; gameElo = s.gameElo || { sum: 0, n: 0 }; rated = !!s.rated;
+    pclock = clockRestore(s.clock);
     $('color').value = playerColor === 'w' ? 'white' : 'black';
     return true;
   } catch (e) { game = new Chess(); return false; }
@@ -635,7 +756,7 @@ function renderPlates() {
     $('topName').textContent = 'Компьютер';
     $('topInfo').textContent = isAuto() ? `≈ ${currentBotElo()}` : `уровень ${$('level').value}`;
     $('bottomInfo').textContent = isAuto() ? `рейтинг ${rating.elo}` : '';
-    if (!game.isGameOver()) { myTurn = game.turn() === playerColor; oppTurn = !myTurn; }
+    if (!playOver()) { myTurn = game.turn() === playerColor; oppTurn = !myTurn; }
   } else {
     $('topAva').textContent = net.connected ? '👤' : '⏳';
     $('topName').textContent = net.connected || net.game ? net.oppName : 'Ждём друга…';
@@ -644,6 +765,7 @@ function renderPlates() {
     if (net.game && !net.over && !net.game.isGameOver()) { myTurn = net.game.turn() === net.color; oppTurn = !myTurn; }
   }
   bottom.classList.toggle('turn', myTurn); top.classList.toggle('turn', oppTurn);
+  renderClocks();
 }
 
 function gameOverText(chess) {
@@ -655,6 +777,10 @@ function gameOverText(chess) {
   return null;
 }
 function updateStatus() {
+  if (pclock && pclock.flag) {
+    setStatus(pclock.flag === playerColor ? 'Время вышло. Вы проиграли.' : 'У компьютера вышло время. 🎉 Вы выиграли!');
+    return;
+  }
   const over = gameOverText(game);
   if (over) {
     const youWon = game.isCheckmate() && game.turn() !== playerColor;
@@ -674,7 +800,8 @@ function renderMoves(chess = game) {
 function syncBoard() {
   if (mode !== 'play') { saveGame(); return; } // компьютер мог ответить, пока открыта другая вкладка
   const last = game.history({ verbose: true }).slice(-1)[0];
-  const over = game.isGameOver();
+  if (game.isGameOver()) clockStop(pclock);
+  const over = playOver();
   if (over && isAuto()) rateFinishedGame();
   ground.set({
     fen: game.fen(),
@@ -690,7 +817,7 @@ function syncBoard() {
   ground.setAutoShapes([]);
   fxSync(game);
   renderMoves(); updateStatus(); saveGame(); renderPlates();
-  $('btnUndo').disabled = thinking || game.history().length === 0;
+  $('btnUndo').disabled = thinking || game.history().length === 0 || (!!pclock && !over); // на время ход не вернуть
   $('btnHint').disabled = thinking || over || game.turn() !== playerColor;
 }
 
@@ -698,13 +825,16 @@ async function onUserMove(from, to) {
   if (mode === 'puzzle') return onPuzzleMove(from, to);
   if (mode === 'friend') return onFriendMove(from, to);
   if (mode === 'learn') return onLearnMove(from, to);
-  if (reviewing) return;
+  if (reviewing || playOver()) { syncBoard(); return; }
   let promotion;
   if (needsPromotion(game, from, to)) promotion = await askPromotion(game.turn());
+  if (playOver()) { syncBoard(); return; } // время вышло, пока выбирали фигуру
+  const mover = game.turn();
   try { game.move({ from, to, promotion }); } catch (e) { syncBoard(); return; }
+  clockPress(pclock, mover);
   haptic('light'); setInfo('');
   syncBoard();
-  if (!game.isGameOver()) engineMove();
+  if (!playOver()) engineMove();
   else haptic('heavy');
 }
 
@@ -713,11 +843,15 @@ async function engineMove() {
   thinking = true; syncBoard();
   const auto = isAuto();
   const elo = currentBotElo();
-  const lv = auto ? strengthFor(elo) : LEVELS[$('level').value];
+  let lv = auto ? strengthFor(elo) : LEVELS[$('level').value];
+  // На время компьютер думает быстрее, чтобы не «сгореть» по часам
+  const myLeft = pclock ? clockLeft(pclock, game.turn()) : Infinity;
+  if (pclock) lv = { ...lv, movetime: Math.round(clamp(Math.min(lv.movetime, myLeft / 30 + pclock.inc * 0.5), 60, 3000)) };
+  const minWait = pclock ? Math.min(600, myLeft / 40) : 600;
   const started = Date.now();
   const res = await engine.analyse(game.fen(), lv);
   if (token !== gameToken) return;
-  const wait = Math.max(0, 600 - (Date.now() - started)); // чтобы ход не был «мгновенным» и анимации успевали
+  const wait = Math.max(0, minWait - (Date.now() - started)); // чтобы ход не был «мгновенным» и анимации успевали
   await new Promise((r) => setTimeout(r, wait));
   if (token !== gameToken) return;
   thinking = false;
@@ -737,7 +871,7 @@ async function engineMove() {
       liveAdj = Math.round(liveAdj * 0.6 + target * 0.4);
     }
   }
-  if (uci) { try { game.move(uciToMove(uci)); } catch (e) {} }
+  if (uci) { const mover = game.turn(); try { game.move(uciToMove(uci)); clockPress(pclock, mover); } catch (e) {} }
   haptic('light');
   syncBoard();
 }
@@ -746,6 +880,7 @@ function newGame() {
   gameToken++; thinking = false; reviewing = false;
   game = new Chess();
   liveAdj = 0; gameElo = { sum: 0, n: 0 }; rated = false;
+  pclock = newClock($('tc').value);
   const c = $('color').value;
   playerColor = c === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : (c === 'white' ? 'w' : 'b');
   $('reviewCard').classList.add('hidden');
@@ -757,7 +892,7 @@ function newGame() {
 }
 
 function undoMove() {
-  if (thinking) return;
+  if (thinking || (pclock && !playOver())) return;
   gameToken++;
   game.undo();
   if (game.turn() !== playerColor) game.undo();
@@ -1519,7 +1654,7 @@ const ID_PREFIX = 'fellows-chess-';
 const BOT_APP_LINK = '';
 const net = {
   peer: null, conn: null, role: null, code: null, connected: false,
-  game: null, color: 'w', oppName: 'Друг', over: null,
+  game: null, color: 'w', oppName: 'Друг', over: null, clock: null,
   send(msg) { try { if (this.conn && this.conn.open) this.conn.send(msg); } catch (e) {} },
 };
 let peerLoading = null;
@@ -1591,7 +1726,7 @@ function attachConn(conn) {
     net.send({ t: 'hello', name: myDisplayName() });
     if (net.role === 'host') {
       if (net.game && !net.over && !net.game.isGameOver() && net.game.history().length)
-      { net.send({ t: 'sync', pgn: net.game.pgn(), color: net.color === 'w' ? 'b' : 'w' }); // друг вернулся
+      { net.send({ t: 'sync', pgn: net.game.pgn(), color: net.color === 'w' ? 'b' : 'w', clock: clockSnap(net.clock) }); // друг вернулся
         friendMsg('Соперник вернулся — продолжаем партию.'); }
       else startFriendGame(Math.random() < 0.5 ? 'w' : 'b');
     }
@@ -1611,8 +1746,9 @@ function attachConn(conn) {
 
 function startFriendGame(myColor) { // вызывает только создатель игры
   net.game = new Chess(); net.color = myColor; net.over = null;
-  net.send({ t: 'start', color: myColor === 'w' ? 'b' : 'w' });
-  friendMsg(myColor === 'w' ? 'Вы играете белыми — ваш ход.' : 'Вы играете чёрными.');
+  const tc = $('tcFriend').value; net.clock = newClock(tc);
+  net.send({ t: 'start', color: myColor === 'w' ? 'b' : 'w', tc });
+  friendMsg((myColor === 'w' ? 'Вы играете белыми — ваш ход.' : 'Вы играете чёрными.') + (net.clock ? ` Время: ${tcLabel(tc)}.` : ''));
   renderFriend();
 }
 
@@ -1623,17 +1759,29 @@ function onNetData(msg) {
       net.oppName = String(msg.name || 'Друг').slice(0, 20); break;
     case 'start':
       net.game = new Chess(); net.color = msg.color === 'w' ? 'w' : 'b'; net.over = null;
-      friendMsg(net.color === 'w' ? 'Вы играете белыми — ваш ход.' : 'Вы играете чёрными. Ждём ход друга.');
+      net.clock = newClock(msg.tc);
+      friendMsg((net.color === 'w' ? 'Вы играете белыми — ваш ход.' : 'Вы играете чёрными. Ждём ход друга.')
+        + (net.clock ? ` Время: ${tcLabel(msg.tc)}.` : ''));
       haptic('medium'); break;
     case 'sync':
       net.game = new Chess(); try { net.game.loadPgn(msg.pgn || ''); } catch (e) {}
       net.color = msg.color === 'w' ? 'w' : 'b'; net.over = null;
+      net.clock = clockRestore(msg.clock);
       friendMsg('Связь восстановлена, продолжаем партию.'); break;
-    case 'move':
+    case 'move': {
       if (!net.game || msg.n !== net.game.history().length) break;
-      try { net.game.move(uciToMove(String(msg.uci))); haptic('light'); friendMsg(''); } catch (e) {}
-      break;
+      const mover = net.game.turn();
+      try { net.game.move(uciToMove(String(msg.uci))); haptic('light'); friendMsg(''); } catch (e) { break; }
+      const c = net.clock;
+      if (c && !c.flag) { // часы соперника — как он их прислал, теперь идут мои
+        if (msg.clock && typeof msg.clock[mover] === 'number') c[mover] = msg.clock[mover];
+        c.run = net.game.turn(); c.since = Date.now();
+      }
+      break; }
+    case 'flag':
+      friendFlag(msg.loser === 'w' ? 'w' : 'b', false); break;
     case 'resign':
+      clockStop(net.clock);
       net.over = `${net.oppName} сдался. Вы выиграли! 🎉`; haptic('heavy'); break;
     case 'rematch':
       if (net.role === 'host') startFriendGame(net.color === 'w' ? 'b' : 'w');
@@ -1649,9 +1797,11 @@ async function onFriendMove(from, to) {
   if (!g || !net.connected || net.over || g.turn() !== net.color) return renderFriend();
   let promotion;
   if (needsPromotion(g, from, to)) promotion = await askPromotion(g.turn());
+  if (net.over || g.turn() !== net.color) return renderFriend(); // время могло выйти, пока выбирали фигуру
   const n = g.history().length;
   try { g.move({ from, to, promotion }); } catch (e) { return renderFriend(); }
-  net.send({ t: 'move', uci: from + to + (promotion || ''), n });
+  clockPress(net.clock, net.color);
+  net.send({ t: 'move', uci: from + to + (promotion || ''), n, clock: net.clock ? { w: net.clock.w, b: net.clock.b } : null });
   haptic('light'); renderFriend();
 }
 
@@ -1671,6 +1821,7 @@ function friendStatus() {
 function renderFriend() {
   if (mode !== 'friend') return;
   const g = net.game || new Chess();
+  if (net.game && (net.over || g.isGameOver())) clockStop(net.clock);
   const last = g.history({ verbose: true }).slice(-1)[0];
   const canMove = !!net.game && net.connected && !net.over && !g.isGameOver() && g.turn() === net.color;
   ground.set({
@@ -1723,7 +1874,7 @@ $('btnRematch').onclick = () => {
 };
 $('btnLeave').onclick = async () => {
   if (net.game && !net.over && !net.game.isGameOver() && !(await askConfirm('Выйти из игры с другом?'))) return;
-  closeNet(); net.game = null; net.over = null; net.role = null;
+  closeNet(); net.game = null; net.over = null; net.role = null; net.clock = null;
   showLobby('idle'); setInfo(''); renderFriend();
 };
 
@@ -2330,7 +2481,7 @@ $('level').onchange = () => { saveGame(); renderPlates(); };
 if (loadGame()) {
   setInfo('Продолжаем прошлую партию.');
   syncBoard();
-  if (!game.isGameOver() && game.turn() !== playerColor) engineMove();
+  if (!playOver() && game.turn() !== playerColor) engineMove();
 } else {
   newGame();
 }
@@ -2341,7 +2492,7 @@ if (loadGame()) {
   if (!joinCode && sp && sp.startsWith('join_')) joinCode = sp.slice(5);
   if (joinCode && /^[a-z0-9]{4,12}$/.test(joinCode)) { setMode('friend'); joinGame(joinCode); }
 }
-window.__chess = { get game() { return game; }, engine, get pz() { return pz; }, net, get rating() { return rating; }, SFX, LESSONS, startLesson, get L() { return L; } }; // для отладки
+window.__chess = { get game() { return game; }, engine, get pz() { return pz; }, net, get rating() { return rating; }, SFX, LESSONS, startLesson, get L() { return L; }, get pclock() { return pclock; } }; // для отладки
 </script>
 </body>
 </html>
