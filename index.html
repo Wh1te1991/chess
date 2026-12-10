@@ -141,6 +141,15 @@
   .fx-end .btns { position: relative; display: flex; gap: 10px; margin-top: 6px; }
   .fx-end .btns button { font-size: 16px; padding: 11px 18px; border-radius: 12px; }
   .fx-end .splat { position: absolute; border-radius: 50%; pointer-events: none; }
+  /* розовая неоновая подсветка: выбранная клетка и последний ход */
+  .cg-wrap cg-board square.last-move, .cg-wrap cg-board square.selected {
+    background: rgba(255, 46, 180, .26) !important;
+    box-shadow: inset 0 0 0 2px #ff5ad9, inset 0 0 12px 1px rgba(255, 40, 200, .85), 0 0 10px 2px rgba(255, 40, 200, .75);
+    z-index: 1; }
+  .cg-wrap cg-board square.selected { background: rgba(255, 46, 180, .38) !important; }
+  .cg-wrap cg-board square.move-dest { background: radial-gradient(rgba(255, 60, 200, .55) 19%, transparent 21%) !important; }
+  .cg-wrap cg-board square.move-dest:hover, .cg-wrap cg-board square.premove-dest:hover { background: rgba(255, 46, 180, .25) !important; }
+  .cg-wrap cg-board square.oc.move-dest { background: radial-gradient(transparent 0%, transparent 79%, rgba(255, 60, 200, .5) 80%) !important; }
   .board-wrap.fx-hide-white .cg-wrap piece.king.white,
   .board-wrap.fx-hide-black .cg-wrap piece.king.black,
   .board-wrap.fx-mate .cg-wrap square.check { opacity: 0 !important; }
@@ -1080,12 +1089,14 @@ const OVERLAYS = {
         <feColorMatrix type='matrix' values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .5 -.15'/></filter>
       <clipPath id='rc'><path d='${RIVER}'/></clipPath>
     </defs>
+    <g transform='translate(56 0)'>
     <path d='${RIVER}' fill='#10e5a0' opacity='.3' filter='url(#g)'/>
     <path d='${RIVER}' fill='url(#r)'/>
     <g clip-path='url(#rc)'><rect width='512' height='512' filter='url(#d)'/><rect width='512' height='512' fill='url(#h)'/>
       ${riverBubbles.map(([x, y, r]) => `<circle cx='${x.toFixed(1)}' cy='${y.toFixed(1)}' r='${r.toFixed(1)}' fill='#fff' fill-opacity='.45'/>`).join('')}</g>
     <path d='${RIVER}' fill='none' stroke='#1b0c03' stroke-opacity='.75' stroke-width='5'/>
     <path d='${RIVER}' fill='none' stroke='#6ee7b7' stroke-opacity='.5' stroke-width='1.5' transform='translate(2 0)'/>
+    </g>
   </svg>`),
   // золотые прожилки поверх мрамора: золото там, где «провал» в таблице, остальное прозрачно
   gold: svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512' preserveAspectRatio='none'>
