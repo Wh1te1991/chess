@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<!--
+  Шахматы — Telegram Mini App.
+  Использует: chess.js (BSD-2-Clause), chessground (GPL-3.0), Stockfish.js 10 (GPL-3.0),
+  задачи — открытая база Lichess (CC0). Поэтому и этот файл распространяется на условиях GPL-3.0.
+-->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Шахматы</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.base.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.brown.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.cburnett.css">
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #1f2126);
+    --fg: var(--tg-theme-text-color, #f2f2f2);
+    --hint: var(--tg-theme-hint-color, #9aa0a6);
+    --btn: var(--tg-theme-button-color, #3a8f5c);
+    --btn-fg: var(--tg-theme-button-text-color, #ffffff);
+    --card: var(--tg-theme-secondary-bg-color, #2a2d33);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 15px; overflow-x: hidden; }
+  .app { max-width: 520px; margin: 0 auto; padding: 8px 8px 24px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+  .tabs button { flex: 1; }
+  button, select {
+    font: inherit; border: 0; border-radius: 10px; padding: 9px 10px;
+    background: var(--card); color: var(--fg); cursor: pointer;
+  }
+  button.main, .tabs button.active { background: var(--btn); color: var(--btn-fg); }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; align-items: center; }
+  .row > * { flex: 1 1 auto; }
+  .board-wrap { position: relative; width: 100%; aspect-ratio: 1 / 1; }
+  #board { width: 100%; height: 100%; }
+  .status { min-height: 22px; margin: 6px 2px; font-weight: 600; }
+  .info { color: var(--hint); font-size: 13px; margin: 4px 2px; min-height: 18px; }
+  .card { background: var(--card); border-radius: 12px; padding: 10px; margin-top: 8px; }
+  .hidden { display: none !important; }
+  .moves { font-size: 14px; line-height: 1.7; word-break: break-word; }
+  .review-item { display: flex; justify-content: space-between; gap: 8px; padding: 6px 4px;
+    border-bottom: 1px solid rgba(127,127,127,.2); cursor: pointer; }
+  .review-item:last-child { border-bottom: 0; }
+  .tag { font-weight: 700; }
+  .tag.blunder { color: #e5484d; } .tag.mistake { color: #f08c00; } .tag.inacc { color: #e5c400; }
+  .evalbar { height: 8px; border-radius: 4px; background: #333; overflow: hidden; margin: 4px 0; }
+  .evalbar > div { height: 100%; width: 50%; background: #eee; transition: width .3s; }
+  .promo { position: absolute; inset: 0; background: rgba(0,0,0,.55); display: flex;
+    align-items: center; justify-content: center; gap: 8px; z-index: 10; }
+  .promo button { font-size: 34px; width: 64px; height: 64px; background: #f0d9b5; color: #000; }
+  label.small { color: var(--hint); font-size: 13px; flex: 0 0 auto; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="tabs">
+    <button id="tabPlay" class="active">♟ Игра</button>
+    <button id="tabPuzzle">🧩 Задачи</button>
+  </div>
+
+  <!-- Настройки игры -->
+  <div id="playControls">
+    <div class="row">
+      <label class="small">Уровень</label>
+      <select id="level">
+        <option value="1">1 — новичок</option>
+        <option value="2">2 — начинающий</option>
+        <option value="3" selected>3 — любитель</option>
+        <option value="4">4 — средний</option>
+        <option value="5">5 — опытный</option>
+        <option value="6">6 — сильный</option>
+        <option value="7">7 — мастер</option>
+        <option value="8">8 — максимум</option>
+      </select>
+      <select id="color">
+        <option value="white">Играю белыми</option>
+        <option value="black">Играю чёрными</option>
+        <option value="random">Случайный цвет</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Настройки задач -->
+  <div id="puzzleControls" class="hidden">
+    <div class="row">
+      <label class="small">Сложность</label>
+      <select id="difficulty">
+        <option value="easiest">Очень лёгкие</option>
+        <option value="easier" selected>Лёгкие</option>
+        <option value="normal">Средние</option>
+        <option value="harder">Трудные</option>
+        <option value="hardest">Очень трудные</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="evalbar" id="evalbarWrap" title="Оценка позиции"><div id="evalbar"></div></div>
+  <div class="board-wrap">
+    <div id="board"></div>
+    <div id="promo" class="promo hidden"></div>
+  </div>
+  <div class="status" id="status">Загрузка…</div>
+  <div class="info" id="info"></div>
+
+  <!-- Кнопки игры -->
+  <div id="playButtons">
+    <div class="row">
+      <button id="btnNew" class="main">Новая партия</button>
+      <button id="btnHint">💡 Подсказка</button>
+    </div>
+    <div class="row">
+      <button id="btnUndo">↶ Вернуть ход</button>
+      <button id="btnFlip">⇅ Перевернуть</button>
+      <button id="btnReview">🔍 Разбор</button>
+    </div>
+    <div class="card">
+      <div class="info" style="margin-top:0">Ходы партии</div>
+      <div class="moves" id="moves">—</div>
+    </div>
+    <div class="card hidden" id="reviewCard">
+      <div class="row" style="margin-top:0">
+        <b style="flex:1">Разбор партии</b>
+        <button id="btnBackToGame" class="hidden" style="flex:0 0 auto">Назад к партии</button>
+      </div>
+      <div class="info" id="reviewSummary"></div>
+      <div id="reviewList"></div>
+    </div>
+  </div>
+
+  <!-- Кнопки задач -->
+  <div id="puzzleButtons" class="hidden">
+    <div class="row">
+      <button id="btnNextPuzzle" class="main">Следующая задача</button>
+      <button id="btnPuzzleHint">💡 Подсказка</button>
+      <button id="btnSolution">Решение</button>
+    </div>
+    <div class="info" id="puzzleStats"></div>
+  </div>
+</div>
+
+<script type="module">
+import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm';
+import { Chessground } from 'https://cdn.jsdelivr.net/npm/chessground@9.2.1/+esm';
+
+// ---------- Telegram ----------
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  try { tg.ready(); tg.expand(); } catch (e) {}
+  try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (e) {}
+}
+const haptic = (kind) => { try { tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred(kind || 'light'); } catch (e) {} };
+
+const $ = (id) => document.getElementById(id);
+const setStatus = (t) => { $('status').textContent = t; };
+const setInfo = (t) => { $('info').textContent = t || ''; };
+
+// ---------- Движок Stockfish (в отдельном потоке, прямо на телефоне) ----------
+const SF_URL = 'https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.asm.js';
+class Engine {
+  constructor() {
+    const blob = new Blob([`importScripts('${SF_URL}');`], { type: 'application/javascript' });
+    this.w = new Worker(URL.createObjectURL(blob));
+    this.listeners = [];
+    this.w.onmessage = (e) => {
+      const line = typeof e.data === 'string' ? e.data : String(e.data);
+      for (const l of this.listeners.slice()) l(line);
+    };
+    this.queue = Promise.resolve();
+    this.ready = this.cmd('uci', (l) => l === 'uciok').then(() => this.cmd('isready', (l) => l === 'readyok'));
+  }
+  send(c) { this.w.postMessage(c); }
+  cmd(c, until) {
+    return new Promise((resolve) => {
+      const f = (l) => { if (until(l)) { this.listeners.splice(this.listeners.indexOf(f), 1); resolve(l); } };
+      this.listeners.push(f); this.send(c);
+    });
+  }
+  // Анализ позиции. Оценка — с точки зрения того, кто ходит.
+  analyse(fen, { skill = 20, movetime = 500, depth = null } = {}) {
+    const job = async () => {
+      await this.ready;
+      this.send('setoption name Skill Level value ' + skill);
+      this.send('position fen ' + fen);
+      let score = null;
+      const onInfo = (l) => {
+        if (!l.startsWith('info') || l.indexOf(' score ') < 0) return;
+        if (/ multipv (\d+)/.test(l) && !/ multipv 1 /.test(l + ' ')) return;
+        const m = l.match(/score (cp|mate) (-?\d+)/);
+        if (m) score = { type: m[1], value: parseInt(m[2], 10) };
+      };
+      this.listeners.push(onInfo);
+      const go = 'go movetime ' + movetime + (depth ? ' depth ' + depth : '');
+      const line = await this.cmd(go, (l) => l.startsWith('bestmove'));
+      this.listeners.splice(this.listeners.indexOf(onInfo), 1);
+      const best = line.split(' ')[1];
+      return { best: best && best !== '(none)' ? best : null, score };
+    };
+    const p = this.queue.then(job, job);
+    this.queue = p.catch(() => {});
+    return p;
+  }
+}
+const engine = new Engine();
+engine.ready.then(() => { if (mode === 'play' && !thinking) updateStatus(); });
+
+// Оценка в «сантипешках» для белых (±1000 = решающее преимущество / мат)
+function scoreToCp(score) {
+  if (!score) return 0;
+  if (score.type === 'mate') return score.value > 0 ? 1000 : -1000;
+  return Math.max(-1000, Math.min(1000, score.value));
+}
+function scoreText(score, sideToMove) {
+  if (!score) return '';
+  const sign = sideToMove === 'w' ? 1 : -1;
+  if (score.type === 'mate') {
+    const v = score.value * sign;
+    return v > 0 ? `мат в ${Math.abs(v)} за белых` : `мат в ${Math.abs(v)} за чёрных`;
+  }
+  const v = (score.value * sign) / 100;
+  return (v > 0 ? '+' : '') + v.toFixed(1) + (Math.abs(v) < 0.3 ? ' (равно)' : v > 0 ? ' (лучше у белых)' : ' (лучше у чёрных)');
+}
+function setEvalBar(score, sideToMove) {
+  const sign = sideToMove === 'w' ? 1 : -1;
+  const cp = scoreToCp(score) * sign;
+  const pct = 50 + 50 * (2 / (1 + Math.exp(-cp / 250)) - 1);
+  $('evalbar').style.width = pct.toFixed(1) + '%';
+}
+
+// ---------- Вспомогательное ----------
+const pieceSymbols = { q: '♛', r: '♜', b: '♝', n: '♞' };
+function toDests(chess) {
+  const dests = new Map();
+  for (const m of chess.moves({ verbose: true })) {
+    if (!dests.has(m.from)) dests.set(m.from, []);
+    dests.get(m.from).push(m.to);
+  }
+  return dests;
+}
+const colorName = (c) => (c === 'w' || c === 'white' ? 'white' : 'black');
+function uciToMove(uci) { return { from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }; }
+function needsPromotion(chess, from, to) {
+  return chess.moves({ verbose: true }).some((m) => m.from === from && m.to === to && m.promotion);
+}
+function askPromotion(color) {
+  return new Promise((resolve) => {
+    const box = $('promo'); box.innerHTML = '';
+    for (const p of ['q', 'r', 'b', 'n']) {
+      const b = document.createElement('button');
+      b.textContent = pieceSymbols[p];
+      if (color === 'w') b.style.color = '#fff', b.style.textShadow = '0 0 2px #000';
+      b.onclick = () => { box.classList.add('hidden'); resolve(p); };
+      box.appendChild(b);
+    }
+    box.classList.remove('hidden');
+  });
+}
+
+// ---------- Доска ----------
+const ground = Chessground($('board'), {
+  movable: { free: false, showDests: true, events: { after: (o, d) => onUserMove(o, d) } },
+  premovable: { enabled: false },
+  highlight: { lastMove: true, check: true },
+  animation: { enabled: true, duration: 200 },
+  drawable: { enabled: true },
+});
+window.addEventListener('resize', () => ground.redrawAll());
+
+let mode = 'play';
+
+// ================= ИГРА ПРОТИВ КОМПЬЮТЕРА =================
+const LEVELS = {
+  1: { skill: 0, movetime: 50, depth: 1 },
+  2: { skill: 2, movetime: 100, depth: 2 },
+  3: { skill: 5, movetime: 150, depth: 4 },
+  4: { skill: 8, movetime: 250, depth: 6 },
+  5: { skill: 11, movetime: 400, depth: 9 },
+  6: { skill: 14, movetime: 600, depth: 12 },
+  7: { skill: 17, movetime: 1000, depth: null },
+  8: { skill: 20, movetime: 1500, depth: null },
+};
+let game = new Chess();
+let playerColor = 'w';
+let thinking = false;
+let reviewing = false;   // смотрим позицию из разбора
+let gameToken = 0;       // защита от «старых» ответов движка после новой партии
+
+function saveGame() {
+  try {
+    localStorage.setItem('chess_game', JSON.stringify({ pgn: game.pgn(), playerColor, level: $('level').value }));
+  } catch (e) {}
+}
+function loadGame() {
+  try {
+    const s = JSON.parse(localStorage.getItem('chess_game') || 'null');
+    if (!s) return false;
+    game = new Chess(); if (s.pgn) game.loadPgn(s.pgn);
+    playerColor = s.playerColor || 'w';
+    if (s.level) $('level').value = s.level;
+    $('color').value = playerColor === 'w' ? 'white' : 'black';
+    return true;
+  } catch (e) { game = new Chess(); return false; }
+}
+
+function gameOverText(chess) {
+  if (chess.isCheckmate()) return chess.turn() === 'w' ? 'Мат! Победили чёрные.' : 'Мат! Победили белые.';
+  if (chess.isStalemate()) return 'Пат — ничья.';
+  if (chess.isThreefoldRepetition()) return 'Троекратное повторение — ничья.';
+  if (chess.isInsufficientMaterial()) return 'Недостаточно фигур для мата — ничья.';
+  if (chess.isDraw()) return 'Ничья (правило 50 ходов).';
+  return null;
+}
+function updateStatus() {
+  const over = gameOverText(game);
+  if (over) {
+    const youWon = game.isCheckmate() && game.turn() !== playerColor;
+    setStatus(over + (game.isCheckmate() ? (youWon ? ' 🎉 Вы выиграли!' : ' Вы проиграли.') : ''));
+    return;
+  }
+  if (thinking) { setStatus('Компьютер думает…'); return; }
+  setStatus((game.turn() === playerColor ? 'Ваш ход' : 'Ход компьютера') + (game.inCheck() ? ' — шах!' : ''));
+}
+function renderMoves() {
+  const h = game.history();
+  if (!h.length) { $('moves').textContent = '—'; return; }
+  let s = '';
+  for (let i = 0; i < h.length; i += 2) s += `${i / 2 + 1}. ${h[i]} ${h[i + 1] || ''}  `;
+  $('moves').textContent = s.trim();
+}
+function syncBoard() {
+  const last = game.history({ verbose: true }).slice(-1)[0];
+  const over = game.isGameOver();
+  ground.set({
+    fen: game.fen(),
+    orientation: colorName(playerColor),
+    turnColor: colorName(game.turn()),
+    lastMove: last ? [last.from, last.to] : undefined,
+    check: game.inCheck() ? colorName(game.turn()) : false,
+    movable: {
+      color: !over && !thinking && game.turn() === playerColor ? colorName(playerColor) : undefined,
+      dests: toDests(game),
+    },
+  });
+  ground.setAutoShapes([]);
+  renderMoves(); updateStatus(); saveGame();
+  $('btnUndo').disabled = thinking || game.history().length === 0;
+  $('btnHint').disabled = thinking || over || game.turn() !== playerColor;
+}
+
+async function onUserMove(from, to) {
+  if (mode === 'puzzle') return onPuzzleMove(from, to);
+  if (reviewing) return;
+  let promotion;
+  if (needsPromotion(game, from, to)) promotion = await askPromotion(game.turn());
+  try { game.move({ from, to, promotion }); } catch (e) { syncBoard(); return; }
+  haptic('light'); setInfo('');
+  syncBoard();
+  if (!game.isGameOver()) engineMove();
+  else haptic('heavy');
+}
+
+async function engineMove() {
+  const token = gameToken;
+  thinking = true; syncBoard();
+  const lv = LEVELS[$('level').value];
+  const started = Date.now();
+  const res = await engine.analyse(game.fen(), lv);
+  if (token !== gameToken) return;
+  const wait = Math.max(0, 350 - (Date.now() - started)); // чтобы ход не был «мгновенным»
+  await new Promise((r) => setTimeout(r, wait));
+  if (token !== gameToken) return;
+  thinking = false;
+  if (res.best) { try { game.move(uciToMove(res.best)); } catch (e) {} }
+  haptic('light');
+  syncBoard();
+}
+
+function newGame() {
+  gameToken++; thinking = false; reviewing = false;
+  game = new Chess();
+  const c = $('color').value;
+  playerColor = c === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : (c === 'white' ? 'w' : 'b');
+  $('reviewCard').classList.add('hidden');
+  $('btnBackToGame').classList.add('hidden');
+  setInfo(playerColor === 'w' ? 'Вы играете белыми.' : 'Вы играете чёрными.');
+  $('evalbar').style.width = '50%';
+  syncBoard();
+  if (playerColor !== game.turn()) engineMove();
+}
+
+function undoMove() {
+  if (thinking) return;
+  gameToken++;
+  game.undo();
+  if (game.turn() !== playerColor) game.undo();
+  setInfo('Ход возвращён.');
+  syncBoard();
+}
+
+async function showHint() {
+  if (thinking || game.turn() !== playerColor || game.isGameOver()) return;
+  $('btnHint').disabled = true; setInfo('Ищу лучший ход…');
+  const fen = game.fen();
+  const res = await engine.analyse(fen, { skill: 20, movetime: 1200 });
+  if (fen !== game.fen() || !res.best) return syncBoard();
+  const tmp = new Chess(fen);
+  const mv = tmp.move(uciToMove(res.best));
+  ground.setAutoShapes([{ orig: mv.from, dest: mv.to, brush: 'green' }]);
+  setInfo(`Подсказка: ${mv.san}. Оценка: ${scoreText(res.score, tmp.turn() === 'w' ? 'b' : 'w')}`);
+  setEvalBar(res.score, new Chess(fen).turn());
+  $('btnHint').disabled = false;
+}
+
+// ---------- Разбор партии ----------
+let reviewData = null;
+async function reviewGame() {
+  if (thinking) return;
+  const moves = game.history({ verbose: true });
+  if (moves.length < 2) { setInfo('Сделайте хотя бы пару ходов — потом будет что разбирать.'); return; }
+  const token = ++gameToken;
+  $('reviewCard').classList.remove('hidden');
+  $('reviewList').innerHTML = '';
+  $('btnReview').disabled = true;
+  const fens = [moves[0].before, ...moves.map((m) => m.after)];
+  const evals = [];
+  for (let i = 0; i < fens.length; i++) {
+    $('reviewSummary').textContent = `Анализирую… ${i + 1} из ${fens.length}`;
+    const c = new Chess(fens[i]);
+    if (c.isCheckmate()) evals.push({ cp: -1000, best: null });
+    else if (c.isGameOver()) evals.push({ cp: 0, best: null });
+    else {
+      const r = await engine.analyse(fens[i], { skill: 20, movetime: 250 });
+      evals.push({ cp: scoreToCp(r.score), best: r.best, score: r.score });
+    }
+    if (token !== gameToken) { $('btnReview').disabled = false; return; }
+  }
+  const items = [];
+  let counts = { blunder: 0, mistake: 0, inacc: 0 };
+  moves.forEach((m, i) => {
+    if (m.color !== playerColor) return;
+    const before = evals[i].cp;          // для того, кто ходит
+    const after = -evals[i + 1].cp;      // после хода — тоже для него
+    const loss = before - after;
+    let tag = null;
+    if (loss >= 300) tag = ['blunder', '?? Зевок'];
+    else if (loss >= 120) tag = ['mistake', '? Ошибка'];
+    else if (loss >= 50) tag = ['inacc', '?! Неточность'];
+    if (!tag) return;
+    let bestSan = '';
+    if (evals[i].best) {
+      const t = new Chess(fens[i]);
+      try { bestSan = t.move(uciToMove(evals[i].best)).san; } catch (e) {}
+    }
+    if (bestSan === m.san) return;
+    counts[tag[0]]++;
+    items.push({ i, m, tag, bestSan, best: evals[i].best, fen: fens[i], loss });
+  });
+  reviewData = items;
+  $('btnReview').disabled = false;
+  $('reviewSummary').textContent = items.length
+    ? `Ваши ошибки: зевков — ${counts.blunder}, ошибок — ${counts.mistake}, неточностей — ${counts.inacc}. Нажмите на строку, чтобы увидеть позицию.`
+    : 'Отлично! Серьёзных ошибок не найдено.';
+  const list = $('reviewList');
+  for (const it of items) {
+    const d = document.createElement('div');
+    d.className = 'review-item';
+    const num = Math.floor(it.i / 2) + 1 + (it.m.color === 'w' ? '.' : '…');
+    d.innerHTML = `<span>${num} <b>${it.m.san}</b> <span class="tag ${it.tag[0]}">${it.tag[1]}</span></span>` +
+      `<span>лучше: <b>${it.bestSan || '—'}</b></span>`;
+    d.onclick = () => showReviewPosition(it);
+    list.appendChild(d);
+  }
+  syncBoard();
+}
+function showReviewPosition(it) {
+  reviewing = true;
+  const c = new Chess(it.fen);
+  ground.set({
+    fen: it.fen, turnColor: colorName(c.turn()), lastMove: undefined,
+    check: c.inCheck() ? colorName(c.turn()) : false, movable: { color: undefined, dests: new Map() },
+  });
+  const shapes = [{ orig: it.m.from, dest: it.m.to, brush: 'red' }];
+  if (it.best) shapes.push({ orig: it.best.slice(0, 2), dest: it.best.slice(2, 4), brush: 'green' });
+  ground.setAutoShapes(shapes);
+  setStatus('Разбор: позиция перед вашим ходом');
+  setInfo(`Красная стрелка — ваш ход ${it.m.san}, зелёная — лучше было ${it.bestSan}.`);
+  $('btnBackToGame').classList.remove('hidden');
+}
+function backToGame() {
+  reviewing = false;
+  $('btnBackToGame').classList.add('hidden');
+  setInfo('');
+  syncBoard();
+}
+
+// ================= ЗАДАЧИ =================
+// Запасные задачи, если нет связи с Lichess (мат в 1 ход)
+const LOCAL_PUZZLES = [
+  { fen: '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1', solution: ['d1d8'], title: 'Мат по последней горизонтали' },
+  { fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', solution: ['h5f7'], title: 'Детский мат' },
+  { fen: '6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1', solution: ['g5f7'], title: 'Спёртый мат' },
+  { fen: 'k7/8/1K6/8/8/8/8/6Q1 w - - 0 1', solution: ['g1g8'], title: 'Мат ферзём' },
+  { fen: '7k/R7/1R6/8/8/8/8/K7 w - - 0 1', solution: ['b6b8'], title: 'Линейный мат ладьями' },
+];
+let pz = null; // { chess, solution, step, color, rating, themes, solved, failed }
+let pzStats = { solved: 0, total: 0 };
+try { pzStats = JSON.parse(localStorage.getItem('chess_pz') || 'null') || pzStats; } catch (e) {}
+const themeNames = {
+  mateIn1: 'мат в 1', mateIn2: 'мат в 2', mateIn3: 'мат в 3', fork: 'вилка', pin: 'связка',
+  skewer: 'линейный удар', hangingPiece: 'незащищённая фигура', endgame: 'эндшпиль', opening: 'дебют',
+  middlegame: 'миттельшпиль', short: 'короткая', long: 'длинная', oneMove: 'один ход', sacrifice: 'жертва',
+  discoveredAttack: 'вскрытое нападение', doubleCheck: 'двойной шах', backRankMate: 'мат на последней горизонтали',
+  advantage: 'выигрыш преимущества', crushing: 'решающий перевес', mate: 'мат', promotion: 'превращение',
+  deflection: 'отвлечение', attraction: 'завлечение', trappedPiece: 'пойманная фигура', defensiveMove: 'защита',
+  quietMove: 'тихий ход', kingsideAttack: 'атака на короля', exposedKing: 'открытый король',
+};
+function renderPzStats() {
+  $('puzzleStats').textContent = `Решено с первой попытки: ${pzStats.solved} из ${pzStats.total}`;
+  try { localStorage.setItem('chess_pz', JSON.stringify(pzStats)); } catch (e) {}
+}
+
+async function fetchLichessPuzzle() {
+  const diff = $('difficulty').value;
+  const r = await fetch('https://lichess.org/api/puzzle/next?difficulty=' + diff, { headers: { Accept: 'application/json' } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  const chess = new Chess();
+  for (const san of j.game.pgn.trim().split(/\s+/)) chess.move(san);
+  return {
+    fen: chess.fen(), solution: j.puzzle.solution, rating: j.puzzle.rating,
+    themes: j.puzzle.themes || [], lastMove: chess.history({ verbose: true }).slice(-1)[0],
+  };
+}
+
+async function nextPuzzle() {
+  setStatus('Загружаю задачу…'); setInfo('');
+  ground.setAutoShapes([]);
+  let p;
+  try { p = await fetchLichessPuzzle(); }
+  catch (e) {
+    const lp = LOCAL_PUZZLES[Math.floor(Math.random() * LOCAL_PUZZLES.length)];
+    p = { fen: lp.fen, solution: lp.solution, themes: ['mateIn1'], title: lp.title, offline: true };
+  }
+  const chess = new Chess(p.fen);
+  pz = { chess, solution: p.solution, step: 0, color: chess.turn(), solved: false, failed: false };
+  ground.set({
+    fen: chess.fen(), orientation: colorName(pz.color), turnColor: colorName(chess.turn()),
+    lastMove: p.lastMove ? [p.lastMove.from, p.lastMove.to] : undefined,
+    check: chess.inCheck() ? colorName(chess.turn()) : false,
+    movable: { color: colorName(pz.color), dests: toDests(chess) },
+  });
+  setStatus(`Ход ${pz.color === 'w' ? 'белых' : 'чёрных'}. Найдите лучший ход!`);
+  const th = p.themes.map((t) => themeNames[t]).filter(Boolean).slice(0, 3).join(', ');
+  setInfo((p.title ? p.title + '. ' : '') + (p.rating ? `Рейтинг задачи: ${p.rating}. ` : '') + (th ? `Тема: ${th}.` : '') +
+    (p.offline ? ' (нет связи с Lichess — запасная задача)' : ''));
+}
+
+function pzSync(lastMove) {
+  const c = pz.chess;
+  ground.set({
+    fen: c.fen(), turnColor: colorName(c.turn()), lastMove,
+    check: c.inCheck() ? colorName(c.turn()) : false,
+    movable: { color: !pz.solved && c.turn() === pz.color ? colorName(pz.color) : undefined, dests: toDests(c) },
+  });
+}
+
+async function onPuzzleMove(from, to) {
+  if (!pz || pz.solved) return;
+  const c = pz.chess;
+  let promotion;
+  if (needsPromotion(c, from, to)) promotion = await askPromotion(c.turn());
+  const expected = pz.solution[pz.step];
+  let mv;
+  try { mv = c.move({ from, to, promotion }); } catch (e) { pzSync(); return; }
+  const uci = mv.from + mv.to + (mv.promotion || '');
+  if (uci === expected || c.isCheckmate()) {
+    haptic('light');
+    pz.step++;
+    ground.setAutoShapes([]);
+    if (c.isCheckmate() || pz.step >= pz.solution.length) return puzzleSolved([mv.from, mv.to]);
+    setStatus('Верно! Продолжайте…');
+    pzSync([mv.from, mv.to]);
+    await new Promise((r) => setTimeout(r, 450));
+    const reply = c.move(uciToMove(pz.solution[pz.step]));
+    pz.step++;
+    pzSync([reply.from, reply.to]);
+  } else {
+    haptic('heavy');
+    if (!pz.failed) { pz.failed = true; }
+    setStatus('Не то. Попробуйте ещё раз!');
+    pzSync([mv.from, mv.to]);
+    await new Promise((r) => setTimeout(r, 600));
+    c.undo();
+    pzSync();
+  }
+}
+function puzzleSolved(lastMove) {
+  pz.solved = true;
+  pzStats.total++; if (!pz.failed) pzStats.solved++;
+  renderPzStats();
+  pzSync(lastMove);
+  setStatus(pz.failed ? 'Решено (с ошибками). Дальше — следующая задача!' : '🎉 Отлично, задача решена!');
+}
+function puzzleHint() {
+  if (!pz || pz.solved) return;
+  const from = pz.solution[pz.step].slice(0, 2);
+  ground.setAutoShapes([{ orig: from, brush: 'green' }]);
+  setInfo('Подсказка: ходите фигурой, обведённой зелёным.');
+  pz.failed = true;
+}
+function puzzleSolution() {
+  if (!pz || pz.solved) return;
+  const u = pz.solution[pz.step];
+  ground.setAutoShapes([{ orig: u.slice(0, 2), dest: u.slice(2, 4), brush: 'green' }]);
+  setInfo('Правильный ход показан стрелкой — сделайте его.');
+  pz.failed = true;
+}
+
+// ================= ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК =================
+function setMode(m) {
+  mode = m;
+  const play = m === 'play';
+  $('tabPlay').classList.toggle('active', play);
+  $('tabPuzzle').classList.toggle('active', !play);
+  for (const id of ['playControls', 'playButtons', 'evalbarWrap']) $(id).classList.toggle('hidden', !play);
+  for (const id of ['puzzleControls', 'puzzleButtons']) $(id).classList.toggle('hidden', play);
+  setInfo('');
+  if (play) { reviewing = false; $('btnBackToGame').classList.add('hidden'); syncBoard(); }
+  else { renderPzStats(); nextPuzzle(); }
+}
+
+$('tabPlay').onclick = () => setMode('play');
+$('tabPuzzle').onclick = () => setMode('puzzle');
+$('btnNew').onclick = newGame;
+$('btnUndo').onclick = undoMove;
+$('btnHint').onclick = showHint;
+$('btnFlip').onclick = () => ground.toggleOrientation();
+$('btnReview').onclick = reviewGame;
+$('btnBackToGame').onclick = backToGame;
+$('btnNextPuzzle').onclick = nextPuzzle;
+$('btnPuzzleHint').onclick = puzzleHint;
+$('btnSolution').onclick = puzzleSolution;
+$('level').onchange = saveGame;
+
+// Старт: продолжаем сохранённую партию или начинаем новую
+if (loadGame()) {
+  setInfo('Продолжаем прошлую партию.');
+  syncBoard();
+  if (!game.isGameOver() && game.turn() !== playerColor) engineMove();
+} else {
+  newGame();
+}
+window.__chess = { get game() { return game; }, engine, get pz() { return pz; } }; // для отладки
+</script>
+</body>
+</html>
