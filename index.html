@@ -634,8 +634,9 @@ function rateFinishedGame() {
 }
 
 // ---------- Шахматные часы ----------
-const TC_LIST = [['none', '∞ Без часов'], ['10+0', '⏱ 10 минут'], ['10+5', '⏱ 10 мин + 5 сек за ход'],
-  ['5+0', '⚡ 5 минут'], ['3+0', '⚡ 3 минуты'], ['2+0', '🔥 2 минуты'], ['1+0', '🔥 1 минута']];
+// Время даётся на КАЖДЫЙ ход: после хода часы снова полные. Не успел за отведённое время — проигрыш.
+const TC_LIST = [['none', '∞ Без часов'], ['10+0', '⏱ 10 минут на ход'], ['5+0', '⏱ 5 минут на ход'],
+  ['3+0', '⚡ 3 минуты на ход'], ['2+0', '⚡ 2 минуты на ход'], ['1+0', '🔥 1 минута на ход']];
 for (const id of ['tc', 'tcFriend']) $(id).innerHTML = TC_LIST.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
 { let saved = 'none'; try { saved = localStorage.getItem('chess_tc') || 'none'; } catch (e) {}
   if (!TC_LIST.some(([v]) => v === saved)) saved = 'none';
@@ -648,13 +649,12 @@ function newClock(id) {
   return { id, base: m * 60000, inc: (s || 0) * 1000, w: m * 60000, b: m * 60000, run: null, since: 0, flag: null };
 }
 const clockLeft = (c, col) => c[col] - (c.run === col ? Date.now() - c.since : 0);
-// Игрок сделал ход: его время останавливается (+ добавка), запускаются часы соперника.
-// Первый ход белых бесплатный — часы стартуют после него.
+// Игрок сделал ход: часы обоих снова полные, и пошёл отсчёт хода соперника.
+// Первый ход белых без часов — отсчёт начинается после него.
 function clockPress(c, mover) {
   if (!c || c.flag) return;
-  const now = Date.now();
-  if (c.run === mover) c[mover] = Math.max(0, c[mover] - (now - c.since)) + c.inc;
-  c.run = mover === 'w' ? 'b' : 'w'; c.since = now;
+  const next = mover === 'w' ? 'b' : 'w';
+  c[mover] = c.base; c[next] = c.base; c.run = next; c.since = Date.now();
 }
 function clockStop(c) { if (c && c.run) { c[c.run] = Math.max(0, clockLeft(c, c.run)); c.run = null; } }
 const clockSnap = (c) => c && { ...c, w: Math.max(0, clockLeft(c, 'w')), b: Math.max(0, clockLeft(c, 'b')), since: 0 };
@@ -1780,10 +1780,7 @@ function onNetData(msg) {
       const mover = net.game.turn();
       try { net.game.move(uciToMove(String(msg.uci))); haptic('light'); friendMsg(''); } catch (e) { break; }
       const c = net.clock;
-      if (c && !c.flag) { // часы соперника — как он их прислал, теперь идут мои
-        if (msg.clock && typeof msg.clock[mover] === 'number') c[mover] = msg.clock[mover];
-        c.run = net.game.turn(); c.since = Date.now();
-      }
+      clockPress(c, mover); // соперник походил — пошёл отсчёт моего хода
       break; }
     case 'flag':
       friendFlag(msg.loser === 'w' ? 'w' : 'b', false); break;
