@@ -13,6 +13,10 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.base.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.brown.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.cburnett.css">
+<!-- Граффити-шрифты для табличек конца партии -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik+Wet+Paint&family=Sedgwick+Ave+Display&display=swap">
 <style>
   :root {
     --bg: var(--tg-theme-bg-color, #1f2126);
@@ -54,13 +58,187 @@
     align-items: center; justify-content: center; gap: 8px; z-index: 10; }
   .promo button { font-size: 34px; width: 64px; height: 64px; background: #f0d9b5; color: #000; }
   label.small { color: var(--hint); font-size: 13px; flex: 0 0 auto; }
+
+  /* --- Оформление доски --- */
+  :root { --sq-light: #f0d9b5; --sq-dark: #b58863; --accent: var(--btn); }
+  button.main, .tabs button.active { background: var(--accent); }
+  .cg-wrap cg-board {
+    background-color: var(--sq-light) !important;
+    background-image: var(--board-img, repeating-conic-gradient(var(--sq-dark) 0 25%, var(--sq-light) 0 50%)) !important;
+    background-size: var(--board-size, 25% 25%) !important;
+    background-position: 0 0 !important;
+    background-repeat: var(--board-repeat, repeat) !important;
+    background-blend-mode: var(--board-blend, normal);
+  }
+  .cg-wrap coords.ranks coord:nth-child(odd), .cg-wrap coords.files coord:nth-child(odd) { color: var(--sq-light) !important; }
+  .cg-wrap coords.ranks coord:nth-child(even), .cg-wrap coords.files coord:nth-child(even) { color: var(--sq-dark) !important; }
+  .tabs button.icon { flex: 0 0 48px; }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin: 6px 0 10px; }
+  .swatch { padding: 6px; border-radius: 10px; background: var(--bg); border: 2px solid transparent;
+    display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: var(--fg); }
+  .swatch.selected { border-color: var(--accent); }
+  .swatch .mini { width: 56px; height: 56px; border-radius: 6px;
+    background: repeating-conic-gradient(var(--d) 0 25%, var(--l) 0 50%) 0 0 / 50% 50%; }
+  .swatch .pc { width: 56px; height: 56px; display: flex; }
+  .swatch .pc img { width: 28px; height: 28px; align-self: center; }
+  .swatch .pc img.big { width: 56px; height: 56px; }
+
+  /* --- Логотип Fellows: водяной знак под фигурами --- */
+  :root { --logo-opacity: .18; --logo-filter: none; }
+  .cg-wrap cg-board::before {
+    content: ''; position: absolute; left: 30%; top: 30%; width: 40%; height: 40%;
+    background: url('logo/fellows.png') center / contain no-repeat;
+    opacity: var(--logo-opacity); filter: var(--logo-filter);
+    pointer-events: none; z-index: 0;
+  }
+  .board-wrap.no-logo .cg-wrap cg-board::before { display: none; }
+  .logo-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
+  .logo-row input[type=range] { flex: 1; accent-color: var(--accent); }
+  .logo-row label { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  .logo-row input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
+
+  /* --- Таблички игроков --- */
+  .player-bar { display: flex; align-items: center; gap: 8px; padding: 5px 2px; min-height: 38px; }
+  .player-bar .ava { width: 28px; height: 28px; border-radius: 50%; background: var(--card); flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: center; font-size: 16px; transition: box-shadow .2s; }
+  .player-bar.turn .ava { box-shadow: 0 0 0 2px var(--accent), 0 0 10px var(--accent); }
+  .player-bar .pname { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .player-bar .pinfo { margin-left: auto; color: var(--hint); font-size: 13px; white-space: nowrap; }
+  .pname-input { font: inherit; font-weight: 700; color: var(--fg); background: transparent; border: 0;
+    border-bottom: 1px dashed rgba(127,127,127,.5); padding: 2px 0; width: 10em; min-width: 0; }
+  .pname-input:focus { outline: none; border-bottom-color: var(--accent); }
+  .edit-hint { font-size: 12px; opacity: .6; }
+  /* --- Эффекты: взрыв, трещина, падение короля, табличка конца партии --- */
+  .fx-layer { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
+  .fx-sq { position: absolute; width: 12.5%; height: 12.5%; }
+  .fx-flash { position: absolute; inset: -60%; border-radius: 50%;
+    background: radial-gradient(circle, #fff 0, #ffe08a 22%, rgba(255,140,40,.75) 42%, rgba(255,70,0,0) 70%); }
+  .fx-p { position: absolute; left: 50%; top: 50%; border-radius: 50%; }
+  .fx-img { position: absolute; inset: 0; background: center / 100% 100% no-repeat; }
+  .fx-king { transform-origin: 50% 90%; filter: drop-shadow(0 4px 4px rgba(0,0,0,.55)); }
+  .fx-crack { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  /* Полноэкранная табличка в стиле граффити */
+  .fx-end { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 18px; padding: 16px; overflow: hidden; cursor: pointer;
+    background:
+      radial-gradient(ellipse at center, rgba(0,0,0,.15) 0, rgba(0,0,0,.75) 75%),
+      repeating-linear-gradient(0deg, rgba(255,255,255,.035) 0 2px, transparent 2px 46px),
+      repeating-linear-gradient(90deg, rgba(255,255,255,.03) 0 2px, transparent 2px 92px),
+      rgba(14,12,18,.88); }
+  .fx-end .mist { position: absolute; width: 130vmin; height: 70vmin; border-radius: 50%; filter: blur(40px);
+    opacity: .35; pointer-events: none; }
+  .fx-end .tag { position: relative; text-align: center; line-height: .95; transform: rotate(-7deg);
+    -webkit-text-stroke: .045em #120008; paint-order: stroke fill; white-space: pre; }
+  .fx-end .tag.over { font-family: 'Sedgwick Ave Display', 'Rubik Wet Paint', cursive; color: #ff2238;
+    font-size: min(30vw, 150px); line-height: .85;
+    text-shadow: .05em .05em 0 #120008, .09em .09em 0 rgba(0,0,0,.45), 0 0 .25em rgba(255,30,50,.75); }
+  .fx-end .tag.draw { font-family: 'Rubik Wet Paint', 'Sedgwick Ave Display', cursive; color: #ffd60a;
+    font-size: min(30vw, 180px);
+    text-shadow: .05em .05em 0 #120008, .09em .09em 0 rgba(0,0,0,.45), 0 0 .25em rgba(255,214,10,.7); }
+  .fx-end .tag.draw.long { font-size: min(21vw, 130px); }
+  .fx-end .sub { position: relative; color: #fff; font-size: 19px; font-weight: 800; text-align: center;
+    text-shadow: 0 2px 6px #000; transform: rotate(-3deg); max-width: 92vw; }
+  .fx-end .btns { position: relative; display: flex; gap: 10px; margin-top: 6px; }
+  .fx-end .btns button { font-size: 16px; padding: 11px 18px; border-radius: 12px; }
+  .fx-end .splat { position: absolute; border-radius: 50%; pointer-events: none; }
+  .board-wrap.fx-hide-white .cg-wrap piece.king.white,
+  .board-wrap.fx-hide-black .cg-wrap piece.king.black,
+  .board-wrap.fx-mate .cg-wrap square.check { opacity: 0 !important; }
+  @keyframes fxShake { 0%, 100% { translate: 0 0; } 20% { translate: -4px 0; } 40% { translate: 4px 0; }
+    60% { translate: -3px 0; } 80% { translate: 2px 0; } }
+  .cg-wrap piece.fx-shake { animation: fxShake .38s; }
+  /* --- Учёба (в духе Duolingo) --- */
+  .learn-head { display: flex; gap: 8px; margin: 2px 0 8px; }
+  .learn-head .stat { flex: 1; background: var(--card); border-radius: 12px; padding: 8px 6px; font-weight: 800;
+    text-align: center; font-size: 14px; }
+  .learn-head .stat small { display: block; color: var(--hint); font-weight: 600; font-size: 11px; }
+  .learn-continue { width: 100%; padding: 13px; font-weight: 800; font-size: 16px; border-radius: 14px; }
+  .unit { border-radius: 16px; margin: 18px 0 4px; padding: 12px 14px; color: #fff; box-shadow: 0 4px 0 rgba(0,0,0,.3); }
+  .unit .lvl { font-size: 11px; opacity: .9; text-transform: uppercase; letter-spacing: 1px; font-weight: 800; }
+  .unit .ut { font-size: 18px; font-weight: 900; margin-top: 2px; }
+  .unit .ud { font-size: 13px; opacity: .92; margin-top: 2px; }
+  .unit .skip { margin-top: 8px; background: rgba(255,255,255,.22); color: #fff; font-size: 13px; padding: 7px 10px; font-weight: 700; }
+  .path { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 0 4px; }
+  .node-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .node { width: 66px; height: 66px; border-radius: 50%; font-size: 28px; display: flex; align-items: center;
+    justify-content: center; position: relative; background: var(--node); color: #fff; padding: 0;
+    box-shadow: 0 6px 0 rgba(0,0,0,.35); transition: transform .1s; }
+  .node:active { transform: translateY(3px); box-shadow: 0 3px 0 rgba(0,0,0,.35); }
+  .node.locked { background: #3a3d44; color: #8a8d94; box-shadow: 0 6px 0 #25272c; filter: grayscale(1); }
+  .node.current { box-shadow: 0 6px 0 rgba(0,0,0,.35), 0 0 0 6px rgba(255,255,255,.18); animation: nodePulse 1.6s infinite; }
+  @keyframes nodePulse { 50% { box-shadow: 0 6px 0 rgba(0,0,0,.35), 0 0 0 11px rgba(255,255,255,.06); } }
+  .node .badge { position: absolute; right: -4px; bottom: -4px; background: #ffc800; color: #4a3500; border-radius: 10px;
+    font-size: 11px; font-weight: 900; padding: 1px 5px; }
+  .node-label { font-size: 12px; text-align: center; color: var(--fg); opacity: .85; max-width: 130px; line-height: 1.2; }
+  .lesson-top { display: flex; align-items: center; gap: 10px; margin: 2px 0 8px; }
+  .lesson-top .x { background: none; font-size: 22px; padding: 2px 8px; color: var(--hint); }
+  .lprog { flex: 1; height: 14px; border-radius: 7px; background: var(--card); overflow: hidden; }
+  .lprog > div { height: 100%; width: 0; background: #58cc02; border-radius: 7px; transition: width .35s; }
+  .hearts { font-weight: 800; color: #ff4b4b; white-space: nowrap; }
+  .lesson-card { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px; }
+  .lesson-card img { width: 50px; flex: 0 0 auto; margin-top: 4px; }
+  .bubble { flex: 1; background: var(--card); border-radius: 14px; padding: 10px 12px; line-height: 1.45; position: relative; }
+  .bubble::before { content: ''; position: absolute; left: -7px; top: 16px; border: 7px solid transparent;
+    border-right-color: var(--card); border-left: 0; }
+  .bubble b { color: var(--accent); filter: brightness(1.3); }
+  .mini-btn { margin-top: 8px; padding: 6px 10px; font-size: 13px; background: var(--bg); }
+  .quiz { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+  .quiz button { text-align: left; padding: 13px 14px; border: 2px solid rgba(127,127,127,.3); background: var(--card);
+    font-weight: 700; border-radius: 14px; }
+  .quiz button.right { border-color: #58cc02; background: rgba(88,204,2,.18); }
+  .quiz button.wrong { border-color: #ff4b4b; background: rgba(255,75,75,.18); }
+  .feedback { position: sticky; bottom: 0; z-index: 20; margin: 10px -8px 0; padding: 14px 16px 18px;
+    border-radius: 16px 16px 0 0; display: flex; flex-direction: column; gap: 10px; font-weight: 700; }
+  .feedback.ok { background: #20380f; color: #a5ed6e; }
+  .feedback.bad { background: #3d1717; color: #ffa3a3; }
+  .feedback.neutral { background: var(--card); color: var(--fg); }
+  .feedback button { width: 100%; font-weight: 900; padding: 13px; font-size: 16px; border-radius: 14px; }
+  .feedback.ok button { background: #58cc02; color: #fff; }
+  .feedback.bad button { background: #ff4b4b; color: #fff; }
+  .feedback.neutral button { background: var(--accent); color: #fff; }
+  .lesson-done { text-align: center; padding: 26px 10px; }
+  .lesson-done .big { font-size: 30px; font-weight: 900; margin: 8px 0; }
+  .lesson-done .stars { font-size: 40px; letter-spacing: 6px; }
+  .lesson-done .xp { display: inline-block; margin: 10px 4px; background: var(--card); border-radius: 12px; padding: 10px 14px; font-weight: 800; }
+  .lstar { position: absolute; width: 12.5%; height: 12.5%; display: flex; align-items: center; justify-content: center;
+    animation: starPulse 1.4s ease-in-out infinite; filter: drop-shadow(0 0 6px rgba(255,200,0,.85)); pointer-events: none; }
+  @keyframes starPulse { 50% { transform: scale(1.15); } }
+  .learn-layer { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+  .tabs { gap: 4px; }
+  .tabs button { padding: 9px 2px; font-size: 13px; white-space: nowrap; min-width: 0; }
+  .tabs button.icon { flex: 0 0 40px; }
+  input.link { width: 100%; font: inherit; font-size: 13px; padding: 8px; border-radius: 8px; border: 0;
+    background: var(--bg); color: var(--fg); margin: 4px 0; }
 </style>
 </head>
 <body>
 <div class="app">
   <div class="tabs">
     <button id="tabPlay" class="active">♟ Игра</button>
+    <button id="tabLearn">🎓 Учёба</button>
     <button id="tabPuzzle">🧩 Задачи</button>
+    <button id="tabFriend">👥 Друг</button>
+    <button id="btnStyle" class="icon" title="Оформление">🎨</button>
+  </div>
+
+  <!-- Оформление -->
+  <div id="stylePanel" class="card hidden" style="margin:0 0 8px">
+    <b>Цвет доски</b>
+    <div class="swatches" id="boardSwatches"></div>
+    <b>Фигуры</b>
+    <div class="swatches" id="pieceSwatches"></div>
+    <div class="info" id="pieceLicense"></div>
+    <b>Логотип</b>
+    <div class="logo-row">
+      <label><input type="checkbox" id="logoOn"> <span id="logoOnText">вкл</span></label>
+      <input type="range" id="logoOpacity" min="5" max="40" step="1" title="Прозрачность логотипа">
+    </div>
+    <b>Звуки</b>
+    <div class="logo-row">
+      <label><input type="checkbox" id="soundOn"> <span id="soundOnText">вкл</span></label>
+      <span class="info" style="margin:0">ходы, взятия, шах, мат</span>
+    </div>
+    <button id="btnStyleClose" class="main" style="width:100%">Готово</button>
   </div>
 
   <!-- Настройки игры -->
@@ -68,9 +246,10 @@
     <div class="row">
       <label class="small">Уровень</label>
       <select id="level">
+        <option value="auto" selected>🤖 Авто — подстраивается</option>
         <option value="1">1 — новичок</option>
         <option value="2">2 — начинающий</option>
-        <option value="3" selected>3 — любитель</option>
+        <option value="3">3 — любитель</option>
         <option value="4">4 — средний</option>
         <option value="5">5 — опытный</option>
         <option value="6">6 — сильный</option>
@@ -99,10 +278,59 @@
     </div>
   </div>
 
+  <!-- Игра с другом -->
+  <div id="friendControls" class="hidden">
+    <div class="card" style="margin:0 0 8px" id="friendLobby">
+      <div id="friendText" style="margin-bottom:6px">Пригласите друга из Telegram: он откроет ссылку, и вы сыграете вдвоём.
+        <span class="info">Оба должны держать приложение открытым во время партии.</span></div>
+      <button id="btnInvite" class="main" style="width:100%">📨 Пригласить друга</button>
+      <button id="btnRejoin" class="hidden" style="width:100%;margin-top:6px">🔄 Переподключиться</button>
+      <div id="inviteBox" class="hidden" style="margin-top:8px">
+        <div class="info">Ссылка для друга:</div>
+        <input id="inviteLink" class="link" readonly>
+        <div class="row">
+          <button id="btnShareTg" class="main">✈️ Отправить в Telegram</button>
+          <button id="btnCopy">📋 Скопировать</button>
+        </div>
+        <div class="info">Ждём, когда друг откроет ссылку… Не закрывайте приложение.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Учёба: карта курса -->
+  <div id="learnMap" class="hidden"></div>
+  <!-- Учёба: урок -->
+  <div id="lessonTop" class="lesson-top hidden">
+    <button class="x" id="lessonExit" title="Выйти из урока">✕</button>
+    <div class="lprog"><div id="lessonProg"></div></div>
+    <span class="hearts" id="lessonHearts">❤️ 3</span>
+  </div>
+  <div id="lessonCard" class="lesson-card hidden">
+    <img src="logo/fellows.png" alt="">
+    <div class="bubble"><div id="lessonText"></div>
+      <button id="lessonReset" class="mini-btn hidden">↺ Заново</button></div>
+  </div>
+
+  <div class="player-bar" id="barTop">
+    <span class="ava" id="topAva">🤖</span><span class="pname" id="topName">Компьютер</span>
+    <span class="pinfo" id="topInfo"></span>
+  </div>
   <div class="evalbar" id="evalbarWrap" title="Оценка позиции"><div id="evalbar"></div></div>
   <div class="board-wrap">
     <div id="board"></div>
     <div id="promo" class="promo hidden"></div>
+  </div>
+  <div class="player-bar" id="barBottom">
+    <span class="ava">🙂</span>
+    <input id="myName" class="pname-input" maxlength="20" placeholder="Ваш никнейм" autocomplete="off">
+    <span class="edit-hint">✏️</span>
+    <span class="pinfo" id="bottomInfo"></span>
+  </div>
+  <div id="lessonQuiz" class="quiz hidden"></div>
+  <div id="lessonDone" class="lesson-done hidden"></div>
+  <div id="lessonFeedback" class="feedback hidden">
+    <div id="lessonFbText"></div>
+    <button id="lessonFbBtn">Дальше</button>
   </div>
   <div class="status" id="status">Загрузка…</div>
   <div class="info" id="info"></div>
@@ -118,10 +346,26 @@
       <button id="btnFlip">⇅ Перевернуть</button>
       <button id="btnReview">🔍 Разбор</button>
     </div>
-    <div class="card">
-      <div class="info" style="margin-top:0">Ходы партии</div>
-      <div class="moves" id="moves">—</div>
+  </div>
+
+  <!-- Кнопки игры с другом -->
+  <div id="friendButtons" class="hidden">
+    <div class="row">
+      <button id="btnRematch" class="main">🔄 Реванш</button>
+      <button id="btnResign">🏳 Сдаться</button>
     </div>
+    <div class="row">
+      <button id="btnFlip2">⇅ Перевернуть</button>
+      <button id="btnLeave">✖ Выйти из игры</button>
+    </div>
+  </div>
+
+  <div class="card" id="movesCard">
+    <div class="info" style="margin-top:0">Ходы партии</div>
+    <div class="moves" id="moves">—</div>
+  </div>
+
+  <div id="playExtra">
     <div class="card hidden" id="reviewCard">
       <div class="row" style="margin-top:0">
         <b style="flex:1">Разбор партии</b>
@@ -251,8 +495,8 @@ function askPromotion(color) {
     const box = $('promo'); box.innerHTML = '';
     for (const p of ['q', 'r', 'b', 'n']) {
       const b = document.createElement('button');
-      b.textContent = pieceSymbols[p];
-      if (color === 'w') b.style.color = '#fff', b.style.textShadow = '0 0 2px #000';
+      b.innerHTML = `<img src="${PIECE_BASE}${style.pieces}/${color}${p.toUpperCase()}.svg" alt="${pieceSymbols[p]}" style="width:100%;height:100%">`;
+      b.style.padding = '4px';
       b.onclick = () => { box.classList.add('hidden'); resolve(p); };
       box.appendChild(b);
     }
@@ -269,6 +513,11 @@ const ground = Chessground($('board'), {
   drawable: { enabled: true },
 });
 window.addEventListener('resize', () => ground.redrawAll());
+// Если над доской что-то появилось или скрылось, доска сдвигается — пересчитываем её положение,
+// иначе нажатия попадают «мимо» клеток.
+if (window.ResizeObserver) new ResizeObserver(() => {
+  try { ground.state.dom.bounds.clear(); } catch (e) { document.dispatchEvent(new Event('scroll')); }
+}).observe(document.querySelector('.app'));
 
 let mode = 'play';
 
@@ -289,9 +538,62 @@ let thinking = false;
 let reviewing = false;   // смотрим позицию из разбора
 let gameToken = 0;       // защита от «старых» ответов движка после новой партии
 
+// ---------- Никнейм игрока ----------
+const tgUser = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+let myName = '';
+try { myName = localStorage.getItem('chess_name') || ''; } catch (e) {}
+if (!myName && tgUser) myName = (tgUser.username || tgUser.first_name || '').slice(0, 20);
+$('myName').value = myName;
+const myDisplayName = () => myName || 'Игрок';
+$('myName').addEventListener('input', () => {
+  myName = $('myName').value.trim().slice(0, 20);
+  try { localStorage.setItem('chess_name', myName); } catch (e) {}
+  if (net.connected) net.send({ t: 'name', name: myDisplayName() });
+});
+$('myName').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('myName').blur(); });
+document.querySelector('.edit-hint').onclick = () => $('myName').focus();
+
+// ---------- Авто-сложность: рейтинг игрока + подстройка по ходу партии ----------
+let rating = { elo: 1000, games: 0 };
+try { Object.assign(rating, JSON.parse(localStorage.getItem('chess_rating') || '{}')); } catch (e) {}
+let liveAdj = 0;                     // подстройка внутри партии (± к рейтингу)
+let gameElo = { sum: 0, n: 0 };      // с какой силой компьютер играл в этой партии
+let rated = false;                   // результат партии уже учтён
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const isAuto = () => $('level').value === 'auto';
+const currentBotElo = () => Math.round(clamp(rating.elo + liveAdj, 400, 2400));
+// Сила Stockfish под нужный рейтинг
+function strengthFor(elo) {
+  const depth = elo < 600 ? 1 : elo < 800 ? 2 : elo < 1000 ? 3 : elo < 1200 ? 5 : elo < 1400 ? 7
+    : elo < 1600 ? 9 : elo < 1800 ? 11 : elo < 2000 ? 13 : null;
+  return {
+    skill: Math.round(clamp((elo - 700) / 75, 0, 20)),
+    depth,
+    movetime: Math.round(60 + clamp((elo - 400) / 2000, 0, 1) * 1400),
+    blunder: clamp((1000 - elo) / 1500, 0, 0.3), // шанс «человеческой» ошибки на низком уровне
+  };
+}
+function saveRating() { try { localStorage.setItem('chess_rating', JSON.stringify(rating)); } catch (e) {} }
+// Учитываем результат законченной партии (только в режиме «Авто»)
+function rateFinishedGame() {
+  if (rated || !game.isGameOver() || gameElo.n === 0) return;
+  rated = true;
+  const opp = gameElo.sum / gameElo.n;
+  const score = game.isCheckmate() ? (game.turn() !== playerColor ? 1 : 0) : 0.5;
+  const expected = 1 / (1 + Math.pow(10, (opp - rating.elo) / 400));
+  const k = rating.games < 10 ? 60 : 32;
+  const before = rating.elo;
+  rating.elo = Math.round(clamp(rating.elo + k * (score - expected), 400, 2400));
+  rating.games++;
+  saveRating();
+  const d = rating.elo - before;
+  setInfo(`Ваш рейтинг: ${before} → ${rating.elo} (${d >= 0 ? '+' : ''}${d}). Следующая партия подстроится под вас.`);
+}
+
 function saveGame() {
   try {
-    localStorage.setItem('chess_game', JSON.stringify({ pgn: game.pgn(), playerColor, level: $('level').value }));
+    localStorage.setItem('chess_game', JSON.stringify({ pgn: game.pgn(), playerColor, level: $('level').value,
+      liveAdj, gameElo, rated }));
   } catch (e) {}
 }
 function loadGame() {
@@ -300,10 +602,34 @@ function loadGame() {
     if (!s) return false;
     game = new Chess(); if (s.pgn) game.loadPgn(s.pgn);
     playerColor = s.playerColor || 'w';
-    if (s.level) $('level').value = s.level;
+    if (s.level && 'liveAdj' in s) $('level').value = s.level; // старые сохранения → включаем «Авто»
+    liveAdj = s.liveAdj || 0; gameElo = s.gameElo || { sum: 0, n: 0 }; rated = !!s.rated;
     $('color').value = playerColor === 'w' ? 'white' : 'black';
     return true;
   } catch (e) { game = new Chess(); return false; }
+}
+
+// ---------- Таблички игроков над и под доской ----------
+function renderPlates() {
+  const top = $('barTop'), bottom = $('barBottom');
+  const hide = mode === 'puzzle' || mode === 'learn';
+  top.classList.toggle('hidden', hide); bottom.classList.toggle('hidden', hide);
+  if (hide) return;
+  let myTurn = false, oppTurn = false;
+  if (mode === 'play') {
+    $('topAva').textContent = '🤖';
+    $('topName').textContent = 'Компьютер';
+    $('topInfo').textContent = isAuto() ? `≈ ${currentBotElo()}` : `уровень ${$('level').value}`;
+    $('bottomInfo').textContent = isAuto() ? `рейтинг ${rating.elo}` : '';
+    if (!game.isGameOver()) { myTurn = game.turn() === playerColor; oppTurn = !myTurn; }
+  } else {
+    $('topAva').textContent = net.connected ? '👤' : '⏳';
+    $('topName').textContent = net.connected || net.game ? net.oppName : 'Ждём друга…';
+    $('topInfo').textContent = net.game ? (net.color === 'w' ? 'чёрные' : 'белые') : '';
+    $('bottomInfo').textContent = net.game ? (net.color === 'w' ? 'белые' : 'чёрные') : '';
+    if (net.game && !net.over && !net.game.isGameOver()) { myTurn = net.game.turn() === net.color; oppTurn = !myTurn; }
+  }
+  bottom.classList.toggle('turn', myTurn); top.classList.toggle('turn', oppTurn);
 }
 
 function gameOverText(chess) {
@@ -324,16 +650,18 @@ function updateStatus() {
   if (thinking) { setStatus('Компьютер думает…'); return; }
   setStatus((game.turn() === playerColor ? 'Ваш ход' : 'Ход компьютера') + (game.inCheck() ? ' — шах!' : ''));
 }
-function renderMoves() {
-  const h = game.history();
+function renderMoves(chess = game) {
+  const h = chess.history();
   if (!h.length) { $('moves').textContent = '—'; return; }
   let s = '';
   for (let i = 0; i < h.length; i += 2) s += `${i / 2 + 1}. ${h[i]} ${h[i + 1] || ''}  `;
   $('moves').textContent = s.trim();
 }
 function syncBoard() {
+  if (mode !== 'play') { saveGame(); return; } // компьютер мог ответить, пока открыта другая вкладка
   const last = game.history({ verbose: true }).slice(-1)[0];
   const over = game.isGameOver();
+  if (over && isAuto()) rateFinishedGame();
   ground.set({
     fen: game.fen(),
     orientation: colorName(playerColor),
@@ -346,13 +674,16 @@ function syncBoard() {
     },
   });
   ground.setAutoShapes([]);
-  renderMoves(); updateStatus(); saveGame();
+  fxSync(game);
+  renderMoves(); updateStatus(); saveGame(); renderPlates();
   $('btnUndo').disabled = thinking || game.history().length === 0;
   $('btnHint').disabled = thinking || over || game.turn() !== playerColor;
 }
 
 async function onUserMove(from, to) {
   if (mode === 'puzzle') return onPuzzleMove(from, to);
+  if (mode === 'friend') return onFriendMove(from, to);
+  if (mode === 'learn') return onLearnMove(from, to);
   if (reviewing) return;
   let promotion;
   if (needsPromotion(game, from, to)) promotion = await askPromotion(game.turn());
@@ -366,15 +697,33 @@ async function onUserMove(from, to) {
 async function engineMove() {
   const token = gameToken;
   thinking = true; syncBoard();
-  const lv = LEVELS[$('level').value];
+  const auto = isAuto();
+  const elo = currentBotElo();
+  const lv = auto ? strengthFor(elo) : LEVELS[$('level').value];
   const started = Date.now();
   const res = await engine.analyse(game.fen(), lv);
   if (token !== gameToken) return;
-  const wait = Math.max(0, 350 - (Date.now() - started)); // чтобы ход не был «мгновенным»
+  const wait = Math.max(0, 600 - (Date.now() - started)); // чтобы ход не был «мгновенным» и анимации успевали
   await new Promise((r) => setTimeout(r, wait));
   if (token !== gameToken) return;
   thinking = false;
-  if (res.best) { try { game.move(uciToMove(res.best)); } catch (e) {} }
+  let uci = res.best;
+  if (auto) {
+    gameElo.sum += elo; gameElo.n++;
+    // Иногда слабый компьютер ошибается «по-человечески» — делает случайный ход
+    const legal = game.moves({ verbose: true });
+    if (legal.length > 1 && Math.random() < lv.blunder) {
+      const m = legal[Math.floor(Math.random() * legal.length)];
+      uci = m.from + m.to + (m.promotion || '');
+    }
+    // Подстройка по ходу партии: компьютер выигрывает → играет слабее, проигрывает → сильнее
+    if (res.score) {
+      const adv = scoreToCp(res.score); // + значит компьютеру лучше
+      const target = -clamp(adv, -600, 600) * 0.4;
+      liveAdj = Math.round(liveAdj * 0.6 + target * 0.4);
+    }
+  }
+  if (uci) { try { game.move(uciToMove(uci)); } catch (e) {} }
   haptic('light');
   syncBoard();
 }
@@ -382,6 +731,7 @@ async function engineMove() {
 function newGame() {
   gameToken++; thinking = false; reviewing = false;
   game = new Chess();
+  liveAdj = 0; gameElo = { sum: 0, n: 0 }; rated = false;
   const c = $('color').value;
   playerColor = c === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : (c === 'white' ? 'w' : 'b');
   $('reviewCard').classList.add('hidden');
@@ -478,6 +828,7 @@ async function reviewGame() {
 }
 function showReviewPosition(it) {
   reviewing = true;
+  fxReset();
   const c = new Chess(it.fen);
   ground.set({
     fen: it.fen, turnColor: colorName(c.turn()), lastMove: undefined,
@@ -545,6 +896,7 @@ async function nextPuzzle() {
     const lp = LOCAL_PUZZLES[Math.floor(Math.random() * LOCAL_PUZZLES.length)];
     p = { fen: lp.fen, solution: lp.solution, themes: ['mateIn1'], title: lp.title, offline: true };
   }
+  if (mode !== 'puzzle') return; // пока грузилась задача, открыли другую вкладку
   const chess = new Chess(p.fen);
   pz = { chess, solution: p.solution, step: 0, color: chess.turn(), solved: false, failed: false };
   ground.set({
@@ -553,6 +905,7 @@ async function nextPuzzle() {
     check: chess.inCheck() ? colorName(chess.turn()) : false,
     movable: { color: colorName(pz.color), dests: toDests(chess) },
   });
+  fxSync(chess);
   setStatus(`Ход ${pz.color === 'w' ? 'белых' : 'чёрных'}. Найдите лучший ход!`);
   const th = p.themes.map((t) => themeNames[t]).filter(Boolean).slice(0, 3).join(', ');
   setInfo((p.title ? p.title + '. ' : '') + (p.rating ? `Рейтинг задачи: ${p.rating}. ` : '') + (th ? `Тема: ${th}.` : '') +
@@ -566,6 +919,7 @@ function pzSync(lastMove) {
     check: c.inCheck() ? colorName(c.turn()) : false,
     movable: { color: !pz.solved && c.turn() === pz.color ? colorName(pz.color) : undefined, dests: toDests(c) },
   });
+  fxSync(c);
 }
 
 async function onPuzzleMove(from, to) {
@@ -620,21 +974,1331 @@ function puzzleSolution() {
   pz.failed = true;
 }
 
+// ================= ОФОРМЛЕНИЕ =================
+const BOARD_THEMES = [
+  { id: 'lavender', name: 'Лаванда', light: '#f1eafb', dark: '#9a7bd1', accent: '#8a63d2' },
+  { id: 'amethyst', name: 'Аметист', light: '#e9e0f7', dark: '#6b3fa0', accent: '#7b4bc0' },
+  { id: 'neon', name: 'Неон-ночь', light: '#c7b5f0', dark: '#3b1f66', accent: '#9b5cff' },
+  { id: 'neongranite', name: 'Неон-гранит', light: '#cbb8f2', dark: '#35195e', accent: '#a066ff', tex: 'neongranite' },
+  { id: 'granite', name: 'Гранит', light: '#e9e7e4', dark: '#3b3b3e', accent: '#5a5a60', tex: 'granite' },
+  { id: 'mono', name: 'Чёрно-белая', light: '#f2f2f2', dark: '#5c5c5c', accent: '#444444' },
+  { id: 'graphite', name: 'Графит', light: '#d6d6d6', dark: '#2e2e2e', accent: '#555555' },
+  { id: 'marble', name: 'Мрамор', light: '#efede8', dark: '#3a3a40', accent: '#6d6d7a', tex: 'marble' },
+  { id: 'goldmarble', name: 'Мрамор с золотом', light: '#f3f0ea', dark: '#232328', accent: '#c9a227', tex: 'marble', over: 'gold' },
+  { id: 'ice', name: 'Лёд', light: '#e6f0f8', dark: '#7fa3c4', accent: '#4f86b8' },
+  { id: 'midnight', name: 'Полночь', light: '#a8b4ca', dark: '#2f3b57', accent: '#3f5f9a' },
+  { id: 'emerald', name: 'Изумруд', light: '#eeeed2', dark: '#769656', accent: '#5f8a3e' },
+  { id: 'wood', name: 'Дерево', light: '#8c5a2c', dark: '#3a1e0c', accent: '#8a5a2b', tex: 'wood' },
+  { id: 'epoxy', name: 'Дерево + смола', light: '#96622f', dark: '#40220e', accent: '#10b981', tex: 'wood', over: 'epoxy' },
+  { id: 'woodflat', name: 'Бежевая', light: '#f0d9b5', dark: '#b58863', accent: '#a0703f' },
+  { id: 'rose', name: 'Роза', light: '#fbe9ee', dark: '#c9798f', accent: '#c25d7c' },
+];
+// Наборы фигур из открытой коллекции Lichess
+const PIECE_SETS = [
+  { id: 'cburnett', name: 'Классика', lic: 'GPL' },
+  { id: 'maestro', name: 'Маэстро', lic: 'NC' },
+  { id: 'staunty', name: 'Стаунтон', lic: 'NC' },
+  { id: 'cardinal', name: 'Кардинал', lic: 'NC' },
+  { id: 'california', name: 'Калифорния', lic: 'NC' },
+  { id: 'fresca', name: 'Фреска', lic: 'NC' },
+  { id: 'merida', name: 'Мерида', lic: 'GPL' },
+  { id: 'chessnut', name: 'Мульт', lic: 'Apache' },
+  { id: 'fantasy', name: 'Фэнтези', lic: 'MIT' },
+  { id: 'celtic', name: 'Кельтские', lic: 'MIT' },
+  { id: 'spatial', name: 'Объёмные', lic: 'MIT' },
+  { id: 'pixel', name: 'Пиксели', lic: 'AGPL' },
+];
+// Текстуры досок рисуются прямо в браузере (SVG-шум), картинки не нужны.
+// Текстура накладывается поверх клеток режимом «overlay»: серый 50% — без изменений, тёмные/светлые крапинки — узор.
+const svgUrl = (s) => `url("data:image/svg+xml,${encodeURIComponent(s)}")`;
+const TEXTURES = {
+  // гранит: крупные и мелкие крапинки
+  granite: svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512' preserveAspectRatio='none'>
+    <filter id='a' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.55' numOctaves='4' seed='11'/>
+    <feColorMatrix type='saturate' values='0'/><feComponentTransfer><feFuncR type='linear' slope='3.6' intercept='-1.3'/><feFuncG type='linear' slope='3.6' intercept='-1.3'/><feFuncB type='linear' slope='3.6' intercept='-1.3'/></feComponentTransfer><feComponentTransfer>
+    <feFuncR type='discrete' tableValues='.08 .3 .46 .5 .5 .52 .6 .78 .97'/><feFuncG type='discrete' tableValues='.08 .3 .46 .5 .5 .52 .6 .78 .97'/>
+    <feFuncB type='discrete' tableValues='.08 .3 .46 .5 .5 .52 .6 .78 .97'/></feComponentTransfer></filter>
+    <filter id='b' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.012' numOctaves='3' seed='4'/>
+    <feColorMatrix type='saturate' values='0'/><feComponentTransfer><feFuncA type='linear' slope='.35'/></feComponentTransfer></filter>
+    <rect width='512' height='512' filter='url(#a)'/><rect width='512' height='512' filter='url(#b)'/></svg>`),
+  // дерево: одна сплошная доска — годовые кольца и волокна идут через всю доску
+  wood: svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512' preserveAspectRatio='none'>
+    <filter id='w' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.0028 .038' numOctaves='5' seed='9'/>
+    <feColorMatrix type='saturate' values='0'/>
+    <feComponentTransfer><feFuncR type='linear' slope='2.4' intercept='-.7'/><feFuncG type='linear' slope='2.4' intercept='-.7'/><feFuncB type='linear' slope='2.4' intercept='-.7'/></feComponentTransfer>
+    <feComponentTransfer>${['R', 'G', 'B'].map((ch) => `<feFunc${ch} type='table' tableValues='.14 .5 .24 .56 .3 .52 .2 .58 .32 .48 .24 .54 .18'/>`).join('')}
+    <feFuncA type='linear' slope='0' intercept='1'/></feComponentTransfer></filter>
+    <filter id='f' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.012 .7' numOctaves='2' seed='2'/>
+    <feColorMatrix type='saturate' values='0'/>
+    <feComponentTransfer>${['R', 'G', 'B'].map((ch) => `<feFunc${ch} type='linear' slope='2.2' intercept='-.6'/>`).join('')}
+    <feFuncA type='linear' slope='0' intercept='.4'/></feComponentTransfer></filter>
+    <rect width='512' height='512' filter='url(#w)'/><rect width='512' height='512' filter='url(#f)'/></svg>`),
+  // мрамор: светлые клетки — белый мрамор с серыми прожилками, тёмные — чёрный мрамор с белыми
+  marble: svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512' preserveAspectRatio='none'>
+    <defs><clipPath id='dk'>${Array.from({ length: 32 }, (_, i) => { const r = Math.floor(i / 4), c = (i % 4) * 2 + (r % 2 ? 0 : 1);
+      return `<rect x='${c * 64}' y='${r * 64}' width='64' height='64'/>`; }).join('')}</clipPath></defs>
+    ${[['v', true], ['u', false]].map(([id, dark]) => {
+      // прожилки = узкие «провалы» в таблице: проходят по линиям уровня плавного шума
+      const tv = Array.from({ length: 49 }, () => 0.5), dips = [10, 19, 29, 39];
+      dips.forEach((d, k) => { const s = k % 2 ? 0.6 : 1; tv[d] = dark ? 0.5 - 0.48 * s : 0.5 + 0.49 * s;
+        tv[d - 1] = tv[d + 1] = dark ? 0.5 - 0.26 * s : 0.5 + 0.28 * s; });
+      const tbl = tv.map((x) => x.toFixed(2)).join(' ');
+      return `<filter id='${id}' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.0035 .008' numOctaves='7' seed='15'/>
+      <feColorMatrix type='saturate' values='0'/>
+      <feComponentTransfer>${['R', 'G', 'B'].map((ch) => `<feFunc${ch} type='linear' slope='2.6' intercept='-.8'/>`).join('')}</feComponentTransfer>
+      <feComponentTransfer>${['R', 'G', 'B'].map((ch) => `<feFunc${ch} type='table' tableValues='${tbl}'/>`).join('')}
+      <feFuncA type='linear' slope='0' intercept='1'/></feComponentTransfer></filter>`; }).join('')}
+    <filter id='c' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.008' numOctaves='4' seed='5'/>
+    <feColorMatrix type='saturate' values='0'/><feComponentTransfer><feFuncA type='linear' slope='0' intercept='.3'/></feComponentTransfer></filter>
+    <g transform='rotate(-32 256 256)'><rect x='-200' y='-200' width='912' height='912' filter='url(#v)'/></g>
+    <g clip-path='url(#dk)'><g transform='rotate(-32 256 256)'><rect x='-200' y='-200' width='912' height='912' filter='url(#u)'/></g></g>
+    <rect width='512' height='512' filter='url(#c)'/></svg>`),
+  // неон-гранит: гранитные крапинки + лёгкий глянцевый отлив
+  neongranite: svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512' preserveAspectRatio='none'>
+    <filter id='a' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.6' numOctaves='4' seed='21'/>
+    <feColorMatrix type='saturate' values='0'/><feComponentTransfer><feFuncR type='linear' slope='3.6' intercept='-1.3'/><feFuncG type='linear' slope='3.6' intercept='-1.3'/><feFuncB type='linear' slope='3.6' intercept='-1.3'/></feComponentTransfer><feComponentTransfer>
+    <feFuncR type='discrete' tableValues='.18 .38 .48 .5 .5 .5 .56 .7 .9'/><feFuncG type='discrete' tableValues='.18 .38 .48 .5 .5 .5 .56 .7 .9'/>
+    <feFuncB type='discrete' tableValues='.18 .38 .48 .5 .5 .5 .56 .7 .9'/></feComponentTransfer></filter>
+    <linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#fff' stop-opacity='.38'/>
+    <stop offset='.35' stop-color='#fff' stop-opacity='0'/><stop offset='.55' stop-color='#fff' stop-opacity='.16'/>
+    <stop offset='.62' stop-color='#fff' stop-opacity='0'/><stop offset='1' stop-color='#000' stop-opacity='.25'/></linearGradient>
+    <rect width='512' height='512' filter='url(#a)'/><rect width='512' height='512' fill='url(#g)'/></svg>`),
+};
+// Верхние слои (рисуются обычным образом поверх клеток): «река» эпоксидной смолы через всю доску
+const riverBubbles = [[245, 30], [212, 118], [236, 205], [262, 290], [300, 372], [302, 455]]
+  .flatMap(([x, y]) => Array.from({ length: 4 }, () => [x + (Math.random() - 0.5) * 50, y + (Math.random() - 0.5) * 60, 0.8 + Math.random() * 2.6]));
+const RIVER = 'M188 0 C 236 80, 148 172, 200 262 C 246 340, 302 422, 248 512 L 352 512 C 388 420, 300 346, 302 262 C 302 176, 348 88, 302 0 Z';
+const OVERLAYS = {
+  epoxy: svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512' preserveAspectRatio='none'>
+    <defs>
+      <linearGradient id='r' x1='0' y1='0' x2='.35' y2='1'><stop offset='0' stop-color='#4ff0b0' stop-opacity='.6'/>
+        <stop offset='.45' stop-color='#10b981' stop-opacity='.56'/><stop offset='1' stop-color='#03644a' stop-opacity='.7'/></linearGradient>
+      <linearGradient id='h' x1='0' y1='0' x2='1' y2='0'><stop offset='0' stop-color='#fff' stop-opacity='0'/>
+        <stop offset='.45' stop-color='#fff' stop-opacity='.22'/><stop offset='.55' stop-color='#fff' stop-opacity='.05'/><stop offset='1' stop-color='#fff' stop-opacity='0'/></linearGradient>
+      <filter id='g' x='-20%' y='-5%' width='140%' height='110%'><feGaussianBlur stdDeviation='9'/></filter>
+      <filter id='d' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.02' numOctaves='3' seed='6'/>
+        <feColorMatrix type='matrix' values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .5 -.15'/></filter>
+      <clipPath id='rc'><path d='${RIVER}'/></clipPath>
+    </defs>
+    <path d='${RIVER}' fill='#10e5a0' opacity='.3' filter='url(#g)'/>
+    <path d='${RIVER}' fill='url(#r)'/>
+    <g clip-path='url(#rc)'><rect width='512' height='512' filter='url(#d)'/><rect width='512' height='512' fill='url(#h)'/>
+      ${riverBubbles.map(([x, y, r]) => `<circle cx='${x.toFixed(1)}' cy='${y.toFixed(1)}' r='${r.toFixed(1)}' fill='#fff' fill-opacity='.45'/>`).join('')}</g>
+    <path d='${RIVER}' fill='none' stroke='#1b0c03' stroke-opacity='.75' stroke-width='5'/>
+    <path d='${RIVER}' fill='none' stroke='#6ee7b7' stroke-opacity='.5' stroke-width='1.5' transform='translate(2 0)'/>
+  </svg>`),
+  // золотые прожилки поверх мрамора: золото там, где «провал» в таблице, остальное прозрачно
+  gold: svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512' preserveAspectRatio='none'>
+    ${[['g1', [0.76, 0.53, 0.1], [0, 0.4, 0.95, 0.4, 0]], ['g2', [1, 0.86, 0.45], [0, 0, 0.8, 0, 0]]].map(([id, [r, g, b], shape]) => {
+      const tv = Array.from({ length: 49 }, () => 0), dips = [15, 26, 37];
+      dips.forEach((d, k) => shape.forEach((v, j) => { tv[d - 2 + j] = Math.max(tv[d - 2 + j], v * (k === 1 ? 0.7 : 1)); }));
+      return `<filter id='${id}' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.003 .007' numOctaves='7' seed='27'/>
+      <feColorMatrix type='saturate' values='0'/>
+      <feComponentTransfer><feFuncR type='linear' slope='2.6' intercept='-.8'/></feComponentTransfer>
+      <feColorMatrix type='matrix' values='0 0 0 0 ${r}  0 0 0 0 ${g}  0 0 0 0 ${b}  1 0 0 0 0'/>
+      <feComponentTransfer><feFuncA type='table' tableValues='${tv.map((x) => x.toFixed(2)).join(' ')}'/></feComponentTransfer></filter>`;
+    }).join('')}
+    <g transform='rotate(-38 256 256)'><rect x='-200' y='-200' width='912' height='912' filter='url(#g1)'/>
+      <rect x='-200' y='-200' width='912' height='912' filter='url(#g2)'/></g></svg>`),
+};
+// Слои фона доски: [верхний слой] + [текстура в режиме overlay] + шахматные клетки
+function boardLayers(t, tile, light = 'var(--sq-light)', dark = 'var(--sq-dark)') {
+  const img = [], size = [], blend = [], rep = [];
+  if (t.over) { img.push(OVERLAYS[t.over]); size.push('100% 100%'); blend.push('normal'); rep.push('no-repeat'); }
+  if (t.tex) { img.push(TEXTURES[t.tex]); size.push('100% 100%'); blend.push('overlay'); rep.push('no-repeat'); }
+  img.push(`repeating-conic-gradient(${dark} 0 25%, ${light} 0 50%)`); size.push(`${tile} ${tile}`); blend.push('normal'); rep.push('repeat');
+  return { backgroundImage: img.join(', '), backgroundSize: size.join(', '), backgroundBlendMode: blend.join(', '), backgroundRepeat: rep.join(', ') };
+}
+const PIECE_BASE = 'pieces/'; // папка pieces рядом с index.html
+const ROLES = { pawn: 'P', knight: 'N', bishop: 'B', rook: 'R', queen: 'Q', king: 'K' };
+const pieceStyleEl = document.createElement('style');
+document.head.appendChild(pieceStyleEl);
+let style = { board: 'lavender', pieces: 'cburnett', logo: true, logoOpacity: 22, sound: true };
+try { Object.assign(style, JSON.parse(localStorage.getItem('chess_style') || '{}')); } catch (e) {}
+
+function applyStyle() {
+  const t = BOARD_THEMES.find((x) => x.id === style.board) || BOARD_THEMES[0];
+  const r = document.documentElement.style;
+  r.setProperty('--sq-light', t.light); r.setProperty('--sq-dark', t.dark); r.setProperty('--accent', t.accent);
+  const bl = boardLayers(t, '25%');
+  r.setProperty('--board-img', bl.backgroundImage); r.setProperty('--board-size', bl.backgroundSize);
+  r.setProperty('--board-blend', bl.backgroundBlendMode); r.setProperty('--board-repeat', bl.backgroundRepeat);
+  const set = PIECE_SETS.find((x) => x.id === style.pieces) || PIECE_SETS[0];
+  let css = '';
+  for (const [role, L] of Object.entries(ROLES))
+    for (const [color, c] of [['white', 'w'], ['black', 'b']])
+      css += `.cg-wrap piece.${role}.${color}{background-image:url('${PIECE_BASE}${set.id}/${c}${L}.svg')}\n`;
+  pieceStyleEl.textContent = css;
+  // Логотип: на тёмных досках — мягкое свечение цветом темы, на светлых — приглушённый
+  const hex = t.dark.replace('#', '');
+  const lum = (0.299 * parseInt(hex.substr(0, 2), 16) + 0.587 * parseInt(hex.substr(2, 2), 16) + 0.114 * parseInt(hex.substr(4, 2), 16)) / 255;
+  r.setProperty('--logo-filter', lum < 0.35
+    ? `drop-shadow(0 0 6px ${t.accent}) drop-shadow(0 0 16px ${t.accent})`
+    : 'saturate(.7)');
+  r.setProperty('--logo-opacity', String(style.logoOpacity / 100));
+  document.querySelector('.board-wrap').classList.toggle('no-logo', !style.logo);
+  $('logoOn').checked = style.logo;
+  $('logoOnText').textContent = style.logo ? 'вкл' : 'выкл';
+  $('logoOpacity').value = style.logoOpacity;
+  $('logoOpacity').disabled = !style.logo;
+  $('soundOn').checked = style.sound;
+  $('soundOnText').textContent = style.sound ? 'вкл' : 'выкл';
+  try { localStorage.setItem('chess_style', JSON.stringify(style)); } catch (e) {}
+  for (const el of document.querySelectorAll('#boardSwatches .swatch')) el.classList.toggle('selected', el.dataset.id === style.board);
+  for (const el of document.querySelectorAll('#pieceSwatches .swatch')) el.classList.toggle('selected', el.dataset.id === style.pieces);
+  $('pieceLicense').textContent = set.lic === 'NC'
+    ? 'Этот набор бесплатен для личного некоммерческого использования (CC BY-NC-SA).' : '';
+}
+function buildStylePanel() {
+  const bs = $('boardSwatches');
+  for (const t of BOARD_THEMES) {
+    const b = document.createElement('button');
+    b.className = 'swatch'; b.dataset.id = t.id;
+    b.innerHTML = `<div class="mini" style="--l:${t.light};--d:${t.dark}"></div>${t.name}`;
+    if (t.tex || t.over) Object.assign(b.querySelector('.mini').style, boardLayers(t, '50%', t.light, t.dark));
+    b.onclick = () => { style.board = t.id; applyStyle(); };
+    bs.appendChild(b);
+  }
+  const ps = $('pieceSwatches');
+  for (const s of PIECE_SETS) {
+    const b = document.createElement('button');
+    b.className = 'swatch'; b.dataset.id = s.id;
+    b.innerHTML = `<div class="pc"><img src="${PIECE_BASE}${s.id}/wN.svg" alt=""><img src="${PIECE_BASE}${s.id}/bQ.svg" alt=""></div>${s.name}`;
+    b.onclick = () => { style.pieces = s.id; applyStyle(); };
+    ps.appendChild(b);
+  }
+}
+buildStylePanel();
+$('logoOn').onchange = (e) => { style.logo = e.target.checked; applyStyle(); };
+$('logoOpacity').oninput = (e) => { style.logoOpacity = +e.target.value; applyStyle(); };
+$('soundOn').onchange = (e) => { style.sound = e.target.checked; applyStyle(); if (style.sound) SFX.move(); };
+applyStyle();
+$('btnStyle').onclick = () => $('stylePanel').classList.toggle('hidden');
+$('btnStyleClose').onclick = () => $('stylePanel').classList.add('hidden');
+
+// ================= ЗВУКИ (синтезируются прямо в браузере, файлы не нужны) =================
+let actx = null, master = null, noiseBuf = null;
+function getAudio() {
+  if (!style.sound) return null;
+  try {
+    if (!actx) {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      master = actx.createGain(); master.gain.value = 0.9; master.connect(actx.destination);
+    }
+    if (actx.state === 'suspended') actx.resume();
+  } catch (e) { return null; }
+  return actx;
+}
+// Браузер разрешает звук только после первого касания
+document.addEventListener('pointerdown', () => { if (style.sound) getAudio(); }, true);
+function envelope(g, t, vol, attack, dur) {
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+}
+function tone({ f, f2, type = 'sine', vol = 0.2, dur = 0.2, at = 0, attack = 0.005 }) {
+  const ac = getAudio(); if (!ac) return;
+  const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  envelope(g, t, vol, attack, dur);
+  o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.05);
+}
+function noise({ filter = 'lowpass', f = 2000, f2, q = 1, vol = 0.2, dur = 0.1, at = 0, attack = 0.003 }) {
+  const ac = getAudio(); if (!ac) return;
+  if (!noiseBuf) {
+    noiseBuf = ac.createBuffer(1, ac.sampleRate * 1.5, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const t = ac.currentTime + at, src = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = noiseBuf; fl.type = filter; fl.frequency.setValueAtTime(f, t); fl.Q.value = q;
+  if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  envelope(g, t, vol, attack, dur);
+  src.connect(fl).connect(g).connect(master); src.start(t); src.stop(t + dur + 0.05);
+}
+const SFX = {
+  // обычный ход — тихий деревянный стук
+  move(at = 0) { noise({ filter: 'bandpass', f: 1800, q: 2, vol: 0.12, dur: 0.05, at }); tone({ type: 'triangle', f: 320, f2: 250, vol: 0.06, dur: 0.06, at }); },
+  castle() { SFX.move(0); SFX.move(0.12); },
+  promote() { [523, 659, 784, 1047].forEach((f, i) => tone({ f, vol: 0.12, dur: 0.25, at: i * 0.07 })); },
+  // взятия — от тихого к громкому по ценности фигуры
+  p() { noise({ filter: 'bandpass', f: 3000, q: 3, vol: 0.22, dur: 0.07 }); tone({ type: 'triangle', f: 620, f2: 420, vol: 0.12, dur: 0.09 }); },
+  n() { for (const at of [0, 0.1]) { tone({ type: 'triangle', f: 300, f2: 170, vol: 0.3, dur: 0.08, at }); noise({ filter: 'bandpass', f: 1400, q: 4, vol: 0.2, dur: 0.05, at }); } },
+  b() { tone({ f: 1320, vol: 0.24, dur: 0.6, attack: 0.002 }); tone({ f: 1980, vol: 0.1, dur: 0.4, attack: 0.002 }); tone({ f: 2640, vol: 0.05, dur: 0.3 }); noise({ filter: 'highpass', f: 4000, vol: 0.12, dur: 0.04 }); },
+  r() { tone({ f: 170, f2: 50, vol: 0.55, dur: 0.4 }); noise({ f: 600, f2: 120, vol: 0.4, dur: 0.3 }); tone({ type: 'triangle', f: 90, vol: 0.2, dur: 0.25 }); },
+  q() { noise({ f: 4000, f2: 150, vol: 0.7, dur: 1.0, attack: 0.005 }); tone({ f: 110, f2: 30, vol: 0.7, dur: 0.7 }); tone({ type: 'sawtooth', f: 880, f2: 110, vol: 0.07, dur: 0.35 }); noise({ filter: 'bandpass', f: 900, vol: 0.3, dur: 0.4, at: 0.05 }); },
+  // шах — треск
+  check(at = 0) { noise({ filter: 'highpass', f: 2200, vol: 0.35, dur: 0.09, at }); noise({ filter: 'highpass', f: 3000, vol: 0.25, dur: 0.06, at: at + 0.06 }); noise({ filter: 'highpass', f: 1800, vol: 0.22, dur: 0.08, at: at + 0.13 }); tone({ type: 'square', f: 1400, f2: 500, vol: 0.04, dur: 0.12, at }); },
+  // король падает на доску
+  fall(at = 0) { noise({ f: 500, f2: 100, vol: 0.45, dur: 0.35, at }); tone({ f: 140, f2: 45, vol: 0.6, dur: 0.45, at }); tone({ type: 'triangle', f: 220, f2: 150, vol: 0.15, dur: 0.12, at: at + 0.18 }); },
+  gameOver(at = 0) { [523, 466, 392, 311, 262].forEach((f, i) => tone({ type: 'triangle', f, vol: 0.18, dur: i === 4 ? 0.9 : 0.3, at: at + i * 0.2 })); },
+  draw(at = 0) { tone({ type: 'triangle', f: 440, vol: 0.15, dur: 0.35, at }); tone({ type: 'triangle', f: 392, vol: 0.15, dur: 0.7, at: at + 0.3 }); tone({ f: 330, vol: 0.08, dur: 0.7, at: at + 0.3 }); },
+};
+
+// ================= АНИМАЦИИ НА ДОСКЕ =================
+const fxLayer = document.createElement('div');
+fxLayer.className = 'fx-layer';
+document.querySelector('.board-wrap').appendChild(fxLayer);
+const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+let fxLastFen = null, fxTimers = [];
+const fxLater = (ms, fn) => fxTimers.push(setTimeout(fn, ms));
+const pieceImg = (color, role) => `${PIECE_BASE}${style.pieces}/${color}${role.toUpperCase()}.svg`;
+
+function fxSquare(sq) { // div поверх клетки с учётом того, как повёрнута доска
+  const f = sq.charCodeAt(0) - 97, r = +sq[1] - 1;
+  const white = ground.state.orientation === 'white';
+  const d = document.createElement('div'); d.className = 'fx-sq';
+  d.style.left = (white ? f : 7 - f) * 12.5 + '%';
+  d.style.top = (white ? 7 - r : r) * 12.5 + '%';
+  fxLayer.appendChild(d); return d;
+}
+function fxClear() { // убираем трещины, упавшего короля и табличку; взрывы догорают сами
+  fxTimers.forEach(clearTimeout); fxTimers = [];
+  for (const el of [...fxLayer.children]) if (!el.classList.contains('fx-transient')) el.remove();
+  for (const el of document.querySelectorAll('.fx-end')) el.remove();
+  document.querySelector('.board-wrap').classList.remove('fx-hide-white', 'fx-hide-black', 'fx-mate');
+}
+function kingSquare(chess, color) {
+  for (const row of chess.board()) for (const p of row) if (p && p.type === 'k' && p.color === color) return p.square;
+  return null;
+}
+
+// Взрыв на клетке взятия: вспышка, искры и улетающая побитая фигура
+function fxExplosion(sq, captured, capturedColor) {
+  const v = PIECE_VALUE[captured] || 1;
+  const cell = fxSquare(sq), size = fxLayer.clientWidth / 8;
+  cell.classList.add('fx-transient');
+  const power = 0.55 + v * 0.08;
+  const ghost = document.createElement('div'); ghost.className = 'fx-img';
+  ghost.style.backgroundImage = `url('${pieceImg(capturedColor, captured)}')`; cell.appendChild(ghost);
+  const anims = [];
+  const spin = (Math.random() < 0.5 ? -1 : 1) * (20 + v * 6);
+  anims.push(ghost.animate([{ transform: 'scale(1) rotate(0)', opacity: 1 },
+    { transform: `translateY(-${size * 0.3}px) scale(${1.2 + v * 0.05}) rotate(${spin}deg)`, opacity: 0 }],
+    { duration: 480 + v * 30, easing: 'ease-out', fill: 'forwards' }));
+  const flash = document.createElement('div'); flash.className = 'fx-flash'; cell.appendChild(flash);
+  anims.push(flash.animate([{ transform: 'scale(.2)', opacity: 1 }, { transform: `scale(${power * 1.2})`, opacity: 0.95, offset: 0.3 },
+    { transform: `scale(${power * 1.5})`, opacity: 0 }], { duration: 450 + v * 35, easing: 'ease-out', fill: 'forwards' }));
+  // ударная волна — кольцо цвета темы
+  const ring = document.createElement('div'); ring.className = 'fx-flash';
+  ring.style.background = 'none'; ring.style.inset = '-10%';
+  ring.style.border = `${Math.max(2, size * 0.05)}px solid var(--accent)`; ring.style.boxShadow = '0 0 12px var(--accent)';
+  cell.appendChild(ring);
+  anims.push(ring.animate([{ transform: 'scale(.3)', opacity: 0.9 }, { transform: `scale(${1 + power * 0.9})`, opacity: 0 }],
+    { duration: 520 + v * 30, easing: 'ease-out', fill: 'forwards' }));
+  const colors = ['#fff3b0', '#ffd166', '#ff9f1c', '#ff5d2e', getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#9b5cff'];
+  const n = 8 + v * 2;
+  for (let i = 0; i < n; i++) {
+    const p = document.createElement('div'); p.className = 'fx-p';
+    const s = size * (0.08 + Math.random() * 0.1);
+    p.style.width = p.style.height = s + 'px';
+    p.style.background = colors[Math.floor(Math.random() * colors.length)];
+    p.style.boxShadow = `0 0 ${s}px ${p.style.background}`;
+    cell.appendChild(p);
+    const a = Math.random() * Math.PI * 2, dist = size * (0.6 + Math.random() * 0.7) * power;
+    anims.push(p.animate([{ transform: 'translate(-50%,-50%) scale(1)', opacity: 1 },
+      { transform: `translate(calc(-50% + ${Math.cos(a) * dist}px), calc(-50% + ${Math.sin(a) * dist}px)) scale(.2)`, opacity: 0 }],
+      { duration: 500 + Math.random() * 350, easing: 'cubic-bezier(.15,.7,.3,1)', fill: 'forwards' }));
+  }
+  Promise.all(anims.map((x) => x.finished)).then(() => cell.remove(), () => cell.remove());
+}
+
+// Трещина на короле (SVG-линии, которые «прорастают» из центра)
+function crackSvg(animate) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('class', 'fx-crack');
+  const branches = [];
+  const n = 5 + Math.floor(Math.random() * 2);
+  for (let i = 0; i < n; i++) {
+    let x = 50 + (Math.random() - 0.5) * 6, y = 52 + (Math.random() - 0.5) * 6, a = (i / n) * Math.PI * 2 + Math.random() * 0.6;
+    let d = `M${x.toFixed(1)} ${y.toFixed(1)}`;
+    const steps = 3 + Math.floor(Math.random() * 2);
+    for (let s = 0; s < steps; s++) {
+      a += (Math.random() - 0.5) * 0.9; const len = 7 + Math.random() * 8;
+      x += Math.cos(a) * len; y += Math.sin(a) * len; d += ` L${x.toFixed(1)} ${y.toFixed(1)}`;
+    }
+    branches.push(d);
+  }
+  for (const [stroke, w, op] of [['#000', 4.2, 0.55], ['#fff', 1.6, 0.95]]) {
+    for (const d of branches) {
+      const p = document.createElementNS(ns, 'path');
+      p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', stroke);
+      p.setAttribute('stroke-width', w); p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round');
+      p.setAttribute('opacity', op); svg.appendChild(p);
+      if (animate) {
+        p.setAttribute('stroke-dasharray', '60'); p.setAttribute('stroke-dashoffset', '60');
+        p.animate([{ strokeDashoffset: 60 }, { strokeDashoffset: 0 }], { duration: 320, easing: 'ease-out', fill: 'forwards' });
+      }
+    }
+  }
+  return svg;
+}
+function shakePiece(sq) {
+  for (const el of document.querySelectorAll('.cg-wrap piece')) {
+    if (el.cgKey === sq) { el.classList.remove('fx-shake'); void el.offsetWidth; el.classList.add('fx-shake'); }
+  }
+}
+function fxCheck(chess, animate) {
+  const color = chess.turn(), sq = kingSquare(chess, color); if (!sq) return;
+  const cell = fxSquare(sq); cell.appendChild(crackSvg(animate));
+  if (animate) shakePiece(sq);
+}
+
+// Король трескается и падает на доску
+function fxMate(chess, animate) {
+  const color = chess.turn(), sq = kingSquare(chess, color); if (!sq) return;
+  const wrap = document.querySelector('.board-wrap');
+  const cell = fxSquare(sq);
+  const king = document.createElement('div'); king.className = 'fx-img fx-king';
+  king.style.backgroundImage = `url('${pieceImg(color, 'k')}')`;
+  king.appendChild(crackSvg(animate));
+  cell.appendChild(king);
+  wrap.classList.add(color === 'w' ? 'fx-hide-white' : 'fx-hide-black');
+  wrap.classList.add('fx-mate');
+  // поворот вокруг низа фигуры, а сдвиг возвращает лежащего короля в его клетку
+  const fallen = 'translate(-36%, -26%) rotate(90deg) scale(.92)';
+  if (!animate) { king.style.transform = fallen; return; }
+  king.animate([
+    { transform: 'translate(0,0) rotate(0) scale(1)' },
+    { transform: 'translate(0,0) rotate(-8deg) scale(1)', offset: 0.18 },
+    { transform: 'translate(0,0) rotate(5deg) scale(1)', offset: 0.3 },
+    { transform: 'translate(-36%, -26%) rotate(97deg) scale(.92)', offset: 0.72 },
+    { transform: 'translate(-36%, -26%) rotate(84deg) scale(.92)', offset: 0.85 },
+    { transform: fallen }], { duration: 1150, delay: 350, easing: 'cubic-bezier(.5,0,.75,1)', fill: 'forwards' });
+  // облачко пыли, когда король касается доски
+  fxLater(350 + 820, () => {
+    const dust = document.createElement('div'); dust.className = 'fx-flash';
+    dust.style.background = 'radial-gradient(circle, rgba(255,255,255,.55) 0, rgba(200,200,220,.25) 40%, rgba(200,200,220,0) 70%)';
+    cell.appendChild(dust);
+    dust.animate([{ transform: 'scale(.3)', opacity: 1 }, { transform: 'scale(1.1)', opacity: 0 }], { duration: 500, easing: 'ease-out', fill: 'forwards' });
+  });
+}
+
+// Шрифты заранее, чтобы надпись сразу появилась граффити, а не обычным шрифтом
+try { document.fonts.load('80px "Sedgwick Ave Display"', 'GAME OVER'); document.fonts.load('80px "Rubik Wet Paint"', 'ПАТНИЧЬЯ'); } catch (e) {}
+function closeEndScreen() {
+  for (const el of document.querySelectorAll('.fx-end')) {
+    el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }).finished.then(() => el.remove(), () => el.remove());
+  }
+}
+// Полноэкранная табличка в стиле граффити: kind = 'over' (красная) или 'draw' (жёлтая)
+function fxBanner(big, small, delay, kind = 'over') {
+  closeEndScreen();
+  const color = kind === 'over' ? '#ff2238' : '#ffd60a';
+  const el = document.createElement('div'); el.className = 'fx-end';
+  el.innerHTML = `<div class="mist"></div><div class="tag ${kind}${big.length > 4 && kind === 'draw' ? ' long' : ''}"></div>
+    <div class="sub"></div>
+    <div class="btns"><button class="main fx-again"></button><button class="fx-close">Закрыть</button></div>`;
+  el.querySelector('.mist').style.background = color;
+  const tag = el.querySelector('.tag');
+  tag.textContent = big === 'GAME OVER' ? 'GAME\nOVER' : big;
+  el.querySelector('.sub').textContent = small;
+  el.querySelector('.fx-again').textContent = mode === 'puzzle' ? 'Следующая задача' : mode === 'friend' ? '🔄 Реванш' : 'Новая партия';
+  el.onclick = (e) => {
+    if (e.target.closest('.fx-again')) {
+      if (mode === 'puzzle') nextPuzzle();
+      else if (mode === 'friend') { if (!$('btnRematch').disabled) $('btnRematch').click(); }
+      else newGame();
+    }
+    closeEndScreen();
+  };
+  // брызги краски вокруг надписи
+  for (let i = 0; i < 26; i++) {
+    const s = document.createElement('div'); s.className = 'splat';
+    const r = 3 + Math.random() * (i < 6 ? 22 : 9);
+    const a = Math.random() * Math.PI * 2, d = 18 + Math.random() * 30;
+    s.style.width = s.style.height = r + 'px';
+    s.style.left = `calc(50% + ${Math.cos(a) * d}vmin)`; s.style.top = `calc(46% + ${Math.sin(a) * d * 0.6}vmin)`;
+    s.style.background = color; s.style.opacity = (0.35 + Math.random() * 0.55).toFixed(2);
+    s.style.filter = `blur(${(Math.random() * 1.5).toFixed(1)}px)`;
+    el.appendChild(s);
+    s.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.25)', offset: 0.7 }, { transform: 'scale(1)' }],
+      { duration: 260, delay: (delay || 0) + 250 + Math.random() * 450, easing: 'ease-out', fill: 'both' });
+  }
+  document.body.appendChild(el);
+  // если надпись шире экрана — уменьшаем шрифт, чтобы помещалась целиком
+  const fit = () => {
+    tag.style.fontSize = '';
+    const max = window.innerWidth * 0.9, w = tag.scrollWidth;
+    if (w > max) tag.style.fontSize = (parseFloat(getComputedStyle(tag).fontSize) * max / w).toFixed(1) + 'px';
+  };
+  fit(); try { document.fonts.ready.then(fit); } catch (e) {}
+  const d = delay || 0;
+  el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: d, fill: 'both' });
+  // надпись «распыляется» слева направо, как баллончиком
+  el.querySelector('.tag').animate([
+    { clipPath: 'inset(-20% 100% -20% -10%)', transform: 'rotate(-7deg) scale(1.25)', filter: 'blur(6px)' },
+    { clipPath: 'inset(-20% -10% -20% -10%)', transform: 'rotate(-7deg) scale(1.04)', filter: 'blur(0)', offset: 0.75 },
+    { clipPath: 'inset(-20% -10% -20% -10%)', transform: 'rotate(-7deg) scale(1)', filter: 'blur(0)' }],
+    { duration: 750, delay: d + 150, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'both' });
+  el.querySelector('.mist').animate([{ transform: 'scale(.4)', opacity: 0 }, { transform: 'scale(1)', opacity: 0.35 }],
+    { duration: 700, delay: d + 100, easing: 'ease-out', fill: 'both' });
+  for (const sel of ['.sub', '.btns'])
+    el.querySelector(sel).animate([{ opacity: 0, transform: `translateY(14px) rotate(${sel === '.sub' ? -3 : 0}deg)` },
+      { opacity: 1, transform: `translateY(0) rotate(${sel === '.sub' ? -3 : 0}deg)` }],
+      { duration: 400, delay: d + 750, easing: 'ease-out', fill: 'both' });
+}
+function mateText(chess) {
+  const loser = chess.turn();
+  if (mode === 'puzzle') return 'Задача решена 🎉';
+  if (mode === 'friend') return loser === net.color ? `Победил ${net.oppName}` : 'Вы победили! 🎉';
+  return loser === playerColor ? 'Победил компьютер' : 'Вы победили! 🎉';
+}
+// Пат: стрелки показывают, что королю некуда ходить
+function stalemateArrows(chess) {
+  const sq = kingSquare(chess, chess.turn()); if (!sq) return;
+  const f = sq.charCodeAt(0), r = +sq[1], shapes = [];
+  for (let df = -1; df <= 1; df++) for (let dr = -1; dr <= 1; dr++) {
+    if (!df && !dr) continue;
+    const nf = f + df, nr = r + dr;
+    if (nf < 97 || nf > 104 || nr < 1 || nr > 8) continue;
+    shapes.push({ orig: sq, dest: String.fromCharCode(nf) + nr, brush: 'red' });
+  }
+  ground.setAutoShapes(shapes);
+}
+
+// Главная функция: вызывается после каждой отрисовки доски.
+// Если позиция изменилась ровно на один ход — проигрываем анимацию и звук, иначе просто показываем состояние.
+function fxSync(chess) {
+  const fen = chess.fen();
+  if (fen === fxLastFen) return;
+  const prev = fxLastFen; fxLastFen = fen;
+  fxClear();
+  const last = chess.history({ verbose: true }).slice(-1)[0];
+  const animate = !!(last && prev && last.before === prev);
+  if (animate) {
+    if (last.captured) {
+      const capSq = last.flags.includes('e') ? last.to[0] + last.from[1] : last.to;
+      setTimeout(() => fxExplosion(capSq, last.captured, last.color === 'w' ? 'b' : 'w'), 150);
+      (SFX[last.captured] || SFX.p)();
+    } else if (last.flags.includes('k') || last.flags.includes('q')) SFX.castle();
+    else SFX.move();
+    if (last.promotion) SFX.promote();
+  }
+  const delay = animate ? 200 : 0;
+  if (chess.isCheckmate()) {
+    if (animate) { SFX.check(0.15); SFX.fall(1.05); SFX.gameOver(1.45); haptic('heavy'); }
+    fxLater(delay, () => fxMate(chess, animate));
+    if (animate && mode !== 'learn') fxLater(delay, () => fxBanner('GAME OVER', 'Мат! ' + mateText(chess), 1250, 'over'));
+  } else if (chess.inCheck()) {
+    if (animate) SFX.check(0.12);
+    fxLater(delay, () => fxCheck(chess, animate));
+  } else if (chess.isStalemate()) {
+    if (animate) SFX.draw(0.3);
+    fxLater(delay, () => { stalemateArrows(chess); if (animate && mode !== 'learn') fxBanner('ПАТ', 'Ничья — королю некуда ходить', 900, 'draw'); });
+  } else if (chess.isDraw()) {
+    if (animate) SFX.draw(0.3);
+    const why = chess.isThreefoldRepetition() ? 'троекратное повторение' : chess.isInsufficientMaterial() ? 'не хватает фигур для мата' : 'правило 50 ходов';
+    if (animate && mode !== 'learn') fxLater(delay, () => fxBanner('НИЧЬЯ', why, 600, 'draw'));
+  }
+}
+function fxReset() { fxLastFen = null; fxClear(); }
+
+// ================= ИГРА С ДРУГОМ =================
+// Связь напрямую между телефонами (WebRTC) через бесплатный сервер PeerJS — регистрация не нужна.
+const PEER_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+const ID_PREFIX = 'fellows-chess-';
+// Когда создадите бота и Mini App в @BotFather, впишите сюда ссылку вида 'https://t.me/имя_бота/chess' —
+// тогда приглашение будет открываться сразу внутри Telegram.
+const BOT_APP_LINK = '';
+const net = {
+  peer: null, conn: null, role: null, code: null, connected: false,
+  game: null, color: 'w', oppName: 'Друг', over: null,
+  send(msg) { try { if (this.conn && this.conn.open) this.conn.send(msg); } catch (e) {} },
+};
+let peerLoading = null;
+function loadPeer() {
+  if (window.Peer) return Promise.resolve();
+  if (!peerLoading) peerLoading = new Promise((resolve, reject) => {
+    const s = document.createElement('script'); s.src = PEER_URL;
+    s.onload = resolve; s.onerror = () => { peerLoading = null; reject(new Error('peerjs')); };
+    document.head.appendChild(s);
+  });
+  return peerLoading;
+}
+const randomCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+function inviteLink(code) {
+  return BOT_APP_LINK ? `${BOT_APP_LINK}?startapp=join_${code}` : `${location.origin}${location.pathname}?join=${code}`;
+}
+function friendMsg(t) { if (mode === 'friend') setInfo(t); }
+function showLobby(state) { // 'idle' | 'waiting' | 'connecting' | 'lost' | 'hidden'
+  $('friendLobby').classList.toggle('hidden', state === 'hidden');
+  $('inviteBox').classList.toggle('hidden', state !== 'waiting');
+  $('btnInvite').classList.toggle('hidden', state === 'waiting' || state === 'connecting');
+  $('btnRejoin').classList.toggle('hidden', !(state === 'lost' && net.role === 'guest'));
+  $('btnInvite').textContent = state === 'lost' ? '📨 Новое приглашение' : '📨 Пригласить друга';
+}
+function closeNet() {
+  try { net.conn && net.conn.close(); } catch (e) {}
+  try { net.peer && net.peer.destroy(); } catch (e) {}
+  net.peer = null; net.conn = null; net.connected = false;
+}
+
+async function hostGame() {
+  closeNet();
+  net.role = 'host'; net.code = randomCode(); net.game = null; net.over = null; net.oppName = 'Друг';
+  showLobby('connecting'); friendMsg('Готовлю приглашение…'); renderFriend();
+  try { await loadPeer(); } catch (e) { showLobby('idle'); friendMsg('Не удалось загрузить модуль связи. Проверьте интернет.'); return; }
+  const peer = new window.Peer(ID_PREFIX + net.code);
+  net.peer = peer;
+  peer.on('open', () => {
+    $('inviteLink').value = inviteLink(net.code);
+    showLobby('waiting'); friendMsg('Отправьте ссылку другу.');
+  });
+  peer.on('connection', (conn) => {
+    if (net.connected) { conn.on('open', () => { conn.send({ t: 'busy' }); setTimeout(() => conn.close(), 500); }); return; }
+    attachConn(conn);
+  });
+  peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} });
+  peer.on('error', (e) => { if (e.type !== 'peer-unavailable') friendMsg('Ошибка связи: ' + e.type + '. Попробуйте ещё раз.'); });
+}
+
+async function joinGame(code) {
+  closeNet();
+  net.role = 'guest'; net.code = code; net.over = null;
+  showLobby('connecting'); friendMsg('Подключаюсь к игре друга…'); renderFriend();
+  try { await loadPeer(); } catch (e) { showLobby('lost'); friendMsg('Не удалось загрузить модуль связи. Проверьте интернет.'); return; }
+  const peer = new window.Peer();
+  net.peer = peer;
+  peer.on('open', () => attachConn(peer.connect(ID_PREFIX + code, { reliable: true })));
+  peer.on('error', (e) => {
+    showLobby('lost');
+    friendMsg(e.type === 'peer-unavailable'
+      ? 'Игра не найдена: друг закрыл приложение или ссылка устарела. Попросите новое приглашение.'
+      : 'Ошибка связи: ' + e.type + '. Нажмите «Переподключиться».');
+  });
+}
+
+function attachConn(conn) {
+  conn.on('open', () => {
+    net.conn = conn; net.connected = true;
+    net.send({ t: 'hello', name: myDisplayName() });
+    if (net.role === 'host') {
+      if (net.game && !net.over && !net.game.isGameOver() && net.game.history().length)
+      { net.send({ t: 'sync', pgn: net.game.pgn(), color: net.color === 'w' ? 'b' : 'w' }); // друг вернулся
+        friendMsg('Соперник вернулся — продолжаем партию.'); }
+      else startFriendGame(Math.random() < 0.5 ? 'w' : 'b');
+    }
+    showLobby('hidden'); haptic('medium');
+  });
+  conn.on('data', onNetData);
+  conn.on('close', () => {
+    if (net.conn !== conn) return;
+    net.connected = false; net.conn = null;
+    showLobby('lost');
+    friendMsg(net.role === 'host'
+      ? `${net.oppName} отключился. Если он снова откроет ту же ссылку, партия продолжится.`
+      : 'Связь потеряна. Нажмите «Переподключиться».');
+    renderFriend();
+  });
+}
+
+function startFriendGame(myColor) { // вызывает только создатель игры
+  net.game = new Chess(); net.color = myColor; net.over = null;
+  net.send({ t: 'start', color: myColor === 'w' ? 'b' : 'w' });
+  friendMsg(myColor === 'w' ? 'Вы играете белыми — ваш ход.' : 'Вы играете чёрными.');
+  renderFriend();
+}
+
+function onNetData(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  switch (msg.t) {
+    case 'hello': case 'name':
+      net.oppName = String(msg.name || 'Друг').slice(0, 20); break;
+    case 'start':
+      net.game = new Chess(); net.color = msg.color === 'w' ? 'w' : 'b'; net.over = null;
+      friendMsg(net.color === 'w' ? 'Вы играете белыми — ваш ход.' : 'Вы играете чёрными. Ждём ход друга.');
+      haptic('medium'); break;
+    case 'sync':
+      net.game = new Chess(); try { net.game.loadPgn(msg.pgn || ''); } catch (e) {}
+      net.color = msg.color === 'w' ? 'w' : 'b'; net.over = null;
+      friendMsg('Связь восстановлена, продолжаем партию.'); break;
+    case 'move':
+      if (!net.game || msg.n !== net.game.history().length) break;
+      try { net.game.move(uciToMove(String(msg.uci))); haptic('light'); friendMsg(''); } catch (e) {}
+      break;
+    case 'resign':
+      net.over = `${net.oppName} сдался. Вы выиграли! 🎉`; haptic('heavy'); break;
+    case 'rematch':
+      if (net.role === 'host') startFriendGame(net.color === 'w' ? 'b' : 'w');
+      break;
+    case 'busy':
+      friendMsg('В этой игре уже два игрока.'); closeNet(); showLobby('idle'); break;
+  }
+  renderFriend();
+}
+
+async function onFriendMove(from, to) {
+  const g = net.game;
+  if (!g || !net.connected || net.over || g.turn() !== net.color) return renderFriend();
+  let promotion;
+  if (needsPromotion(g, from, to)) promotion = await askPromotion(g.turn());
+  const n = g.history().length;
+  try { g.move({ from, to, promotion }); } catch (e) { return renderFriend(); }
+  net.send({ t: 'move', uci: from + to + (promotion || ''), n });
+  haptic('light'); renderFriend();
+}
+
+function friendStatus() {
+  const g = net.game;
+  if (!g) return net.connected ? 'Начинаем…' : (net.role === 'guest' ? 'Подключение…' : 'Пригласите друга');
+  if (net.over) return net.over;
+  const over = gameOverText(g);
+  if (over) {
+    if (!g.isCheckmate()) return over;
+    return g.turn() !== net.color ? over + ' 🎉 Вы выиграли!' : over + ` Победил ${net.oppName}.`;
+  }
+  if (!net.connected) return 'Нет связи с соперником';
+  return (g.turn() === net.color ? 'Ваш ход' : `Ходит ${net.oppName}…`) + (g.inCheck() ? ' — шах!' : '');
+}
+
+function renderFriend() {
+  if (mode !== 'friend') return;
+  const g = net.game || new Chess();
+  const last = g.history({ verbose: true }).slice(-1)[0];
+  const canMove = !!net.game && net.connected && !net.over && !g.isGameOver() && g.turn() === net.color;
+  ground.set({
+    fen: g.fen(), orientation: colorName(net.color), turnColor: colorName(g.turn()),
+    lastMove: last ? [last.from, last.to] : undefined,
+    check: g.inCheck() ? colorName(g.turn()) : false,
+    movable: { color: canMove ? colorName(net.color) : undefined, dests: canMove ? toDests(g) : new Map() },
+  });
+  ground.setAutoShapes([]);
+  fxSync(g);
+  setStatus(friendStatus());
+  renderMoves(g); renderPlates();
+  const finished = !!net.game && (!!net.over || g.isGameOver());
+  $('btnResign').disabled = !net.game || !net.connected || finished;
+  $('btnRematch').disabled = !net.connected || !finished;
+  $('btnLeave').disabled = !net.peer && !net.game;
+}
+
+function askConfirm(text) {
+  return new Promise((resolve) => {
+    if (tg && tg.showConfirm && tg.platform && tg.platform !== 'unknown') tg.showConfirm(text, resolve);
+    else resolve(window.confirm(text));
+  });
+}
+function shareInvite() {
+  const link = $('inviteLink').value; if (!link) return;
+  const text = `Сыграем в шахматы? ♟ ${myDisplayName()} приглашает тебя на партию`;
+  const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text);
+  if (tg && tg.openTelegramLink && tg.platform && tg.platform !== 'unknown') tg.openTelegramLink(url);
+  else window.open(url, '_blank');
+}
+async function copyInvite() {
+  const link = $('inviteLink').value;
+  try { await navigator.clipboard.writeText(link); friendMsg('Ссылка скопирована — вставьте её в чат другу.'); }
+  catch (e) { $('inviteLink').select(); document.execCommand('copy'); friendMsg('Ссылка скопирована.'); }
+}
+
+$('btnInvite').onclick = hostGame;
+$('btnRejoin').onclick = () => net.code && joinGame(net.code);
+$('btnShareTg').onclick = shareInvite;
+$('btnCopy').onclick = copyInvite;
+$('btnFlip2').onclick = () => ground.toggleOrientation();
+$('btnResign').onclick = async () => {
+  if (!(await askConfirm('Сдаться в этой партии?'))) return;
+  net.over = 'Вы сдались.'; net.send({ t: 'resign' }); renderFriend();
+};
+$('btnRematch').onclick = () => {
+  if (net.role === 'host') startFriendGame(net.color === 'w' ? 'b' : 'w');
+  else { net.send({ t: 'rematch' }); friendMsg('Предлагаю реванш…'); }
+};
+$('btnLeave').onclick = async () => {
+  if (net.game && !net.over && !net.game.isGameOver() && !(await askConfirm('Выйти из игры с другом?'))) return;
+  closeNet(); net.game = null; net.over = null; net.role = null;
+  showLobby('idle'); setInfo(''); renderFriend();
+};
+
+// ================= УЧЁБА: КУРС ОТ НУЛЯ ДО ГРОССМЕЙСТЕРА =================
+// Типы упражнений:
+//  info    — объяснение (можно с позицией и стрелками)
+//  quiz    — вопрос с вариантами ответа (можно с позицией)
+//  stars   — собрать звёздочки одной фигурой; capture — побить все чёрные фигуры (они не двигаются)
+//  moves   — сделать один из правильных ходов; mate — поставить мат; check — объявить шах;
+//  escape  — уйти из-под шаха; promote — превратить пешку
+//  play    — доиграть против компьютера до мата за N ходов
+//  lichess — несколько задач с Lichess по теме (angle) и сложности
+const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const EMPTY = '8/8/8/8/8/8/8/8 w - - 0 1';
+const L5 = (angle, difficulty, intro, count = 5) => [{ type: 'info', text: intro }, { type: 'lichess', angle, difficulty, count }];
+const COURSE = [
+  { title: 'Шахматная доска', level: 'Новичок', color: '#58cc02', desc: 'С чего всё начинается', lessons: [
+    { id: 'board', title: 'Доска', icon: '⬛', ex: [
+      { type: 'info', fen: EMPTY, text: 'Шахматная доска — это <b>8×8 = 64 клетки</b>. Вертикали называются буквами <b>a–h</b>, горизонтали — цифрами <b>1–8</b>. У каждой клетки есть имя, например <b>e4</b>.' },
+      { type: 'quiz', q: 'Сколько клеток на шахматной доске?', opts: ['32', '64', '81'], a: 1 },
+      { type: 'quiz', fen: EMPTY, marks: ['e4'], q: 'Как называется отмеченная клетка?', opts: ['d5', 'e4', 'e5'], a: 1, why: 'Вертикаль e, горизонталь 4.' },
+      { type: 'quiz', fen: EMPTY, marks: ['a8'], q: 'А эта?', opts: ['h1', 'a1', 'a8'], a: 2 },
+      { type: 'quiz', q: 'Какого цвета угловая клетка справа внизу у игрока?', opts: ['Светлая', 'Тёмная'], a: 0, why: 'Правило: «белое поле справа».' },
+    ] },
+    { id: 'setup', title: 'Расстановка', icon: '♙', ex: [
+      { type: 'info', fen: START_FEN, text: 'Так фигуры стоят в начале партии. Впереди — <b>8 пешек</b>. Сзади по краям — <b>ладьи</b>, рядом <b>кони</b>, потом <b>слоны</b>, в центре <b>ферзь и король</b>.' },
+      { type: 'quiz', fen: START_FEN, q: 'Где стоит белый ферзь в начале партии?', opts: ['d1', 'e1', 'd8'], a: 0, why: 'Ферзь «любит свой цвет»: белый ферзь — на светлой клетке d1.' },
+      { type: 'quiz', q: 'Кто делает первый ход?', opts: ['Белые', 'Чёрные', 'Кто угодно'], a: 0 },
+      { type: 'quiz', q: 'Как выиграть партию?', opts: ['Съесть все фигуры', 'Поставить мат королю', 'Дойти пешкой до конца'], a: 1, why: 'Мат — это когда король под ударом и спастись некуда.' },
+    ] },
+  ] },
+  { title: 'Как ходят фигуры', level: 'Новичок', color: '#1cb0f6', desc: 'Соберите все звёздочки', lessons: [
+    { id: 'rook', title: 'Ладья', icon: '♜', ex: [
+      { type: 'info', text: '<b>Ладья</b> ходит по прямой — вверх, вниз, влево и вправо — на сколько угодно клеток. Ценность — 5 пешек.' },
+      { type: 'stars', piece: 'R', from: 'a1', stars: ['a8', 'h8'], text: 'Соберите звёздочки ладьёй.' },
+      { type: 'stars', piece: 'R', from: 'd4', stars: ['d7', 'g7', 'g2', 'b2'], text: 'Ещё звёздочки! Меньше ходов — лучше.' },
+      { type: 'capture', piece: 'R', from: 'a1', enemies: ['a5', 'e5', 'e8'], text: 'Побейте все чёрные пешки. Через фигуры ладья не прыгает.' },
+    ] },
+    { id: 'bishop', title: 'Слон', icon: '♝', ex: [
+      { type: 'info', text: '<b>Слон</b> ходит по диагонали на сколько угодно клеток и всегда остаётся на клетках одного цвета. Ценность — 3 пешки.' },
+      { type: 'stars', piece: 'B', from: 'c1', stars: ['a3', 'c5', 'f8'], text: 'Соберите звёздочки слоном.' },
+      { type: 'stars', piece: 'B', from: 'f1', stars: ['h3', 'e6', 'c4', 'a6'], text: 'Ещё немного диагоналей.' },
+      { type: 'capture', piece: 'B', from: 'c1', enemies: ['f4', 'h6', 'f8'], text: 'Побейте все пешки слоном.' },
+    ] },
+    { id: 'queen', title: 'Ферзь', icon: '♛', ex: [
+      { type: 'info', text: '<b>Ферзь</b> — самая сильная фигура: ходит и как ладья, и как слон. Ценность — 9 пешек.' },
+      { type: 'stars', piece: 'Q', from: 'd1', stars: ['d6', 'h2', 'a2', 'a8'], text: 'Соберите звёздочки ферзём.' },
+      { type: 'capture', piece: 'Q', from: 'd1', enemies: ['d7', 'g4', 'a4'], text: 'Побейте все пешки.' },
+    ] },
+    { id: 'king', title: 'Король', icon: '♚', ex: [
+      { type: 'info', text: '<b>Король</b> ходит на одну клетку в любую сторону. Это главная фигура: потерять короля — значит проиграть.' },
+      { type: 'stars', piece: 'K', from: 'e1', stars: ['e3', 'd4', 'c4'], text: 'Проведите короля по звёздочкам.' },
+      { type: 'capture', piece: 'K', from: 'd2', enemies: ['e3', 'f3', 'g4'], text: 'Король тоже умеет бить. Побейте пешки.' },
+    ] },
+    { id: 'knight', title: 'Конь', icon: '♞', ex: [
+      { type: 'info', text: '<b>Конь</b> ходит буквой «Г»: две клетки прямо и одну в сторону. Только конь умеет <b>перепрыгивать</b> через фигуры. Ценность — 3 пешки.' },
+      { type: 'stars', piece: 'N', from: 'b1', stars: ['c3', 'd5', 'f6'], text: 'Соберите звёздочки конём.' },
+      { type: 'stars', piece: 'N', from: 'g1', stars: ['f3', 'g5', 'e6', 'c5'], text: 'Конь — хитрая фигура. Попробуйте ещё.' },
+      { type: 'capture', piece: 'N', from: 'd4', enemies: ['e6', 'c7', 'a8'], text: 'Побейте пешки конём.' },
+    ] },
+    { id: 'pawn', title: 'Пешка', icon: '♟', ex: [
+      { type: 'info', text: '<b>Пешка</b> ходит только вперёд на одну клетку. Из начальной позиции можно шагнуть сразу на <b>две</b>. А <b>бьёт пешка наискосок</b>, на одну клетку вперёд.' },
+      { type: 'stars', piece: 'P', from: 'e2', stars: ['e4', 'e5', 'e6'], text: 'Двигайте пешку вперёд. Первый ход — можно на две клетки!' },
+      { type: 'capture', piece: 'P', from: 'c2', enemies: ['d3', 'e4', 'f5'], text: 'Пешка бьёт наискосок. Побейте все чёрные пешки.' },
+    ] },
+    { id: 'promo', title: 'Превращение', icon: '👑', ex: [
+      { type: 'info', text: 'Когда пешка доходит до последней горизонтали, она <b>превращается</b> в любую фигуру — обычно в ферзя!' },
+      { type: 'stars', piece: 'P', from: 'b6', stars: ['b8', 'h2'], text: 'Доведите пешку до конца — она станет ферзём. Потом заберите вторую звёздочку.' },
+      { type: 'promote', fen: '8/4P3/8/8/8/8/k7/4K3 w - - 0 1', text: 'Превратите пешку в ферзя.' },
+    ] },
+  ] },
+  { title: 'Правила игры', level: 'Новичок', color: '#ce82ff', desc: 'Шах, мат, пат и особые ходы', lessons: [
+    { id: 'values', title: 'Ценность фигур', icon: '⚖️', ex: [
+      { type: 'info', text: 'Сколько «стоят» фигуры: <b>пешка — 1, конь — 3, слон — 3, ладья — 5, ферзь — 9</b>. Король бесценен. Не отдавайте дорогие фигуры за дешёвые!' },
+      { type: 'quiz', q: 'Сколько стоит ладья?', opts: ['3', '5', '9'], a: 1 },
+      { type: 'quiz', q: 'Что ценнее?', opts: ['Конь', 'Ладья', 'Пешка'], a: 1 },
+      { type: 'quiz', q: 'Вы отдали слона, а забрали ладью. Это…', opts: ['Выгодно', 'Невыгодно'], a: 0, why: 'Вы отдали 3, а получили 5.' },
+      { type: 'moves', fen: '3r3k/8/8/3Q4/8/8/p7/4K3 w - - 0 1', accept: ['d5d8'], text: 'Ферзь может побить ладью или пешку. Выберите выгодное взятие!', hint: 'Ладья стоит 5, пешка — 1.' },
+    ] },
+    { id: 'check', title: 'Шах', icon: '⚠️', ex: [
+      { type: 'info', text: '<b>Шах</b> — нападение на короля. На шах нужно ответить сразу: <b>уйти королём</b>, <b>закрыться</b> или <b>побить</b> нападающую фигуру.' },
+      { type: 'check', fen: '4k3/8/8/8/8/8/8/R3K3 w - - 0 1', text: 'Объявите шах ладьёй.' },
+      { type: 'check', fen: '4k3/8/8/8/4N3/8/8/4K3 w - - 0 1', text: 'Объявите шах конём.' },
+      { type: 'escape', fen: '4k3/8/8/8/8/8/8/r3K3 w - - 0 1', text: 'Вашему королю шах! Уйдите королём.' },
+      { type: 'moves', fen: '4k3/8/8/8/8/8/3B4/r3K3 w - - 0 1', accept: ['d2c1'], text: 'Шах! Закройтесь от него слоном.', hint: 'Поставьте слона между ладьёй и королём.' },
+      { type: 'escape', fen: '4k3/8/8/8/8/8/4q3/4K3 w - - 0 1', text: 'Шах ферзём! Его никто не защищает — побейте его.' },
+    ] },
+    { id: 'mate', title: 'Мат', icon: '🏁', ex: [
+      { type: 'info', text: '<b>Мат</b> — это шах, от которого нельзя спастись. Мат = победа!' },
+      { type: 'mate', fen: '6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1', text: 'Поставьте мат в 1 ход. Чёрного короля заперли собственные пешки.' },
+      { type: 'mate', fen: '7k/8/6K1/8/8/8/8/1Q6 w - - 0 1', text: 'Мат в 1 ход ферзём.' },
+      { type: 'mate', fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 0 1', text: 'Знаменитый «детский мат». Найдите его!' },
+    ] },
+    { id: 'special', title: 'Особые ходы', icon: '✨', ex: [
+      { type: 'info', text: '<b>Рокировка</b>: король шагает на две клетки к ладье, а ладья перепрыгивает через него. Можно, если король и ладья ещё не ходили, между ними пусто и король не под шахом.' },
+      { type: 'moves', fen: 'r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1', accept: ['e1g1', 'e1c1'], text: 'Сделайте рокировку: передвиньте короля на две клетки в сторону ладьи.' },
+      { type: 'info', text: '<b>Взятие на проходе</b>: если пешка соперника прыгнула на две клетки и встала рядом с вашей, её можно побить так, будто она шагнула на одну. Только сразу же!' },
+      { type: 'moves', fen: '4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1', accept: ['e5d6'], text: 'Чёрная пешка только что прыгнула d7–d5. Побейте её на проходе!', hint: 'Пешка e5 бьёт на d6.' },
+    ] },
+    { id: 'draw', title: 'Пат и ничья', icon: '🤝', ex: [
+      { type: 'info', text: '<b>Пат</b> — у игрока нет ни одного хода, но и шаха нет. Это <b>ничья</b>! Будьте внимательны, когда выигрываете. Ещё ничья бывает при троекратном повторении позиции и когда не хватает фигур для мата.' },
+      { type: 'quiz', fen: 'k7/8/1Q6/8/8/8/8/7K b - - 0 1', q: 'Ход чёрных. Что на доске?', opts: ['Мат', 'Пат', 'Шах'], a: 1, why: 'Шаха нет, а королю некуда ходить.' },
+      { type: 'quiz', fen: 'k7/1Q6/1K6/8/8/8/8/8 b - - 0 1', q: 'Ход чёрных. Что на доске?', opts: ['Мат', 'Пат', 'Шах'], a: 0, why: 'Шах, а ферзя защищает король.' },
+      { type: 'quiz', q: 'Сколько раз нужно повторить позицию для ничьей?', opts: ['2', '3', '5'], a: 1 },
+      { type: 'quiz', q: 'Король против короля — это…', opts: ['Ничья', 'Победа белых'], a: 0, why: 'Одним королём мат не поставить.' },
+    ] },
+  ] },
+  { title: 'Базовые маты', level: 'Начинающий', color: '#ff9600', desc: 'Дожмите одинокого короля', lessons: [
+    { id: 'mateQ', title: 'Мат ферзём', icon: '♕', ex: [
+      { type: 'info', text: 'Ферзь и король легко ставят мат. Прижимайте чёрного короля ферзём к краю, «коробочкой», держась ходом коня от него. Потом подведите своего короля. <b>Осторожно с патом!</b>' },
+      { type: 'play', fen: '8/8/8/4k3/8/8/8/4K2Q w - - 0 1', limit: 25, text: 'Поставьте мат. Компьютер будет защищаться.' },
+    ] },
+    { id: 'mateRR', title: 'Две ладьи', icon: '♖♖', ex: [
+      { type: 'info', text: '<b>Лесенка</b>: одна ладья отрезает короля по горизонтали, вторая даёт шах на следующей. Шаг за шагом — до края доски.' },
+      { type: 'play', fen: '8/8/8/4k3/8/8/8/R3K2R w - - 0 1', limit: 20, text: 'Поставьте мат двумя ладьями.' },
+    ] },
+    { id: 'mateR', title: 'Мат ладьёй', icon: '♖', ex: [
+      { type: 'info', text: 'Ладья отрезает короля, а ваш король помогает: встаньте королём напротив чёрного короля и дайте шах ладьёй сбоку. Постепенно сужайте «коробку».' },
+      { type: 'play', fen: '8/8/8/4k3/8/8/8/4K2R w - - 0 1', limit: 35, text: 'Поставьте мат ладьёй и королём.' },
+    ] },
+  ] },
+  { title: 'Дебют', level: 'Начинающий', color: '#ff4b4b', desc: 'Как правильно начинать партию', lessons: [
+    { id: 'openPrinc', title: 'Принципы дебюта', icon: '🚀', ex: [
+      { type: 'info', text: 'Три правила дебюта: <b>1) займите центр</b> пешками, <b>2) выведите коней и слонов</b>, <b>3) спрячьте короля рокировкой</b>. Не ходите одной фигурой много раз и не выводите ферзя слишком рано.' },
+      { type: 'moves', fen: START_FEN, accept: ['e2e4', 'd2d4'], text: 'Сделайте хороший первый ход — займите центр пешкой.', hint: 'Пешки e2 или d2 — на две клетки вперёд.' },
+      { type: 'moves', fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', accept: ['g1f3', 'b1c3', 'f1c4'], text: 'Теперь выведите фигуру: коня или слона.' },
+      { type: 'moves', fen: 'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4', accept: ['e1g1'], text: 'Фигуры выведены. Спрячьте короля!' },
+      { type: 'quiz', q: 'Что лучше делать в дебюте?', opts: ['Развивать коней и слонов', 'Ходить одной фигурой много раз', 'Сразу выводить ферзя в атаку'], a: 0 },
+    ] },
+    { id: 'openTraps', title: 'Дебютные удары', icon: '🪤', ex: L5('opening', 'easiest', 'Уже в дебюте можно выиграть фигуру или поставить мат, если соперник ошибся. Найдите сильнейший ход!') },
+  ] },
+  { title: 'Тактика: основы', level: 'Любитель', color: '#00b894', desc: 'Главные тактические приёмы', lessons: [
+    { id: 'tHanging', title: 'Висячие фигуры', icon: '🎯', ex: L5('hangingPiece', 'easiest', 'Фигура, которую никто не защищает, — лёгкая добыча. Найдите её и заберите!') },
+    { id: 'tFork', title: 'Вилка', icon: '🍴', ex: L5('fork', 'easiest', '<b>Вилка</b> — одна фигура нападает сразу на две. Соперник спасёт только одну. Особенно любит вилки конь.') },
+    { id: 'tPin', title: 'Связка', icon: '📌', ex: L5('pin', 'easiest', '<b>Связка</b> — фигура не может уйти, потому что за ней стоит король или более ценная фигура.') },
+    { id: 'tSkewer', title: 'Линейный удар', icon: '🏹', ex: L5('skewer', 'easiest', '<b>Линейный удар</b> — как связка наоборот: нападаем на ценную фигуру, она уходит, и мы забираем ту, что стояла за ней.') },
+    { id: 'tMate1', title: 'Мат в 1 ход', icon: '♚', ex: L5('mateIn1', 'easier', 'Найдите ход, который сразу ставит мат. Проверьте все шахи!') },
+  ] },
+  { title: 'Тактика: продвинутая', level: 'Любитель', color: '#2b8cff', desc: 'Комбинации посложнее', lessons: [
+    { id: 'tDisc', title: 'Вскрытое нападение', icon: '💥', ex: L5('discoveredAttack', 'easier', '<b>Вскрытое нападение</b> — одна фигура уходит и открывает линию для другой. Угроз сразу две!') },
+    { id: 'tDouble', title: 'Двойной шах', icon: '⚡', ex: L5('doubleCheck', 'easier', '<b>Двойной шах</b> — шах сразу двумя фигурами. Закрыться нельзя, остаётся только уйти королём.') },
+    { id: 'tDefl', title: 'Отвлечение', icon: '🧲', ex: L5('deflection', 'easier', '<b>Отвлечение</b> — заставьте защитника уйти с важного поля или линии.') },
+    { id: 'tAttr', title: 'Завлечение', icon: '🪝', ex: L5('attraction', 'easier', '<b>Завлечение</b> — заманите короля или фигуру на плохое поле, часто с помощью жертвы.') },
+    { id: 'tCapDef', title: 'Уничтожение защиты', icon: '🛡️', ex: L5('capturingDefender', 'easier', 'Побейте фигуру, которая защищает другую, — и защита рухнет.') },
+  ] },
+  { title: 'Матовые атаки', level: 'Клубный игрок', color: '#e5484d', desc: 'Красивые матовые узоры', lessons: [
+    { id: 'mMate2', title: 'Мат в 2 хода', icon: '2️⃣', ex: L5('mateIn2', 'normal', 'Мат в два хода. Часто первый ход — шах или жертва, которая не оставляет выбора.') },
+    { id: 'mBack', title: 'Мат по последней', icon: '🧱', ex: L5('backRankMate', 'easier', 'Король заперт своими пешками на последней горизонтали — ладья или ферзь ставят мат.') },
+    { id: 'mSmoth', title: 'Спёртый мат', icon: '🐴', ex: L5('smotheredMate', 'normal', '<b>Спёртый мат</b> — конь ставит мат королю, которого со всех сторон заперли собственные фигуры.') },
+    { id: 'mAnast', title: 'Мат Анастасии', icon: '👸', ex: L5('anastasiaMate', 'normal', '<b>Мат Анастасии</b> — конь и ладья (или ферзь) зажимают короля на краю доски.') },
+    { id: 'mArab', title: 'Арабский мат', icon: '🕌', ex: L5('arabianMate', 'normal', '<b>Арабский мат</b> — ладья даёт мат в углу, а конь её защищает и закрывает поле.') },
+    { id: 'mKside', title: 'Атака на короля', icon: '🔥', ex: L5('kingsideAttack', 'normal', 'Все фигуры — к королю соперника! Ищите вскрытие линий и жертвы.') },
+  ] },
+  { title: 'Эндшпиль', level: 'Клубный игрок', color: '#ff9f1c', desc: 'Техника конца партии', lessons: [
+    { id: 'ePawn', title: 'Пешечный эндшпиль', icon: '♙', ex: L5('pawnEndgame', 'easier', 'Фигур мало — важен каждый темп. Король становится сильной фигурой: ведите его вперёд!') },
+    { id: 'ePromo', title: 'Проходная пешка', icon: '👑', ex: L5('promotion', 'easier', 'Проходная пешка рвётся в ферзи. Помогите ей пройти или остановите пешку соперника.') },
+    { id: 'eRook', title: 'Ладейный эндшпиль', icon: '♖', ex: L5('rookEndgame', 'normal', 'Ладьи ставьте <b>позади</b> проходных пешек. Активная ладья важнее лишней пешки.') },
+    { id: 'eBishop', title: 'Слоновый эндшпиль', icon: '♗', ex: L5('bishopEndgame', 'normal', 'Слон силён на открытой доске. Держите пешки на полях другого цвета, чем ваш слон.') },
+    { id: 'eKnight', title: 'Коневой эндшпиль', icon: '♘', ex: L5('knightEndgame', 'normal', 'Конь любит центр и опорные пункты. Считайте ходы — конь медленный.') },
+    { id: 'eZug', title: 'Цугцванг', icon: '⏳', ex: L5('zugzwang', 'normal', '<b>Цугцванг</b> — любой ход ухудшает позицию. Иногда лучший ход — просто «передать очередь».') },
+  ] },
+  { title: 'Миттельшпиль', level: 'Кандидат в мастера', color: '#a560e8', desc: 'Тонкие ходы сильных игроков', lessons: [
+    { id: 'sQuiet', title: 'Тихий ход', icon: '🤫', ex: L5('quietMove', 'harder', 'Не шах и не взятие, но после этого хода у соперника нет защиты.') },
+    { id: 'sDef', title: 'Защита', icon: '🧱', ex: L5('defensiveMove', 'harder', 'Иногда лучший ход — точная защита. Найдите, как спастись.') },
+    { id: 'sInter', title: 'Промежуточный ход', icon: '↪️', ex: L5('intermezzo', 'harder', '<b>Промежуточный ход</b> — перед ожидаемым ходом вставьте более сильный: шах или угрозу.') },
+    { id: 'sClear', title: 'Освобождение линии', icon: '🧹', ex: L5('clearance', 'harder', 'Уберите свою фигуру с дороги, чтобы открыть поле или линию для другой.') },
+    { id: 'sXray', title: 'Рентген', icon: '🩻', ex: L5('xRayAttack', 'harder', '<b>Рентген</b> — фигура действует сквозь другую фигуру.') },
+    { id: 'sTrap', title: 'Пойманная фигура', icon: '🕸️', ex: L5('trappedPiece', 'harder', 'Отрежьте фигуре все пути отступления — и заберите её.') },
+  ] },
+  { title: 'Мастер', level: 'Мастер', color: '#2b70c9', desc: 'Глубокий расчёт', lessons: [
+    { id: 'xSac', title: 'Жертва', icon: '🗡️', ex: L5('sacrifice', 'harder', 'Отдайте материал ради атаки, мата или решающего перевеса.') },
+    { id: 'xMate3', title: 'Мат в 3 хода', icon: '3️⃣', ex: L5('mateIn3', 'harder', 'Мат в три хода. Считайте варианты до конца!') },
+    { id: 'xExposed', title: 'Раскрытый король', icon: '🎪', ex: L5('exposedKing', 'harder', 'Король без пешечного прикрытия — мишень. Атакуйте!') },
+    { id: 'xInterf', title: 'Перекрытие', icon: '🚧', ex: L5('interference', 'harder', '<b>Перекрытие</b> — поставьте фигуру между двумя фигурами соперника и разорвите их связь.') },
+    { id: 'xMaster', title: 'Партии мастеров', icon: '🎓', ex: L5('master', 'harder', 'Позиции из партий титулованных шахматистов.') },
+  ] },
+  { title: 'Гроссмейстер', level: 'Гроссмейстер', color: '#b8860b', desc: 'Вершина мастерства', lessons: [
+    { id: 'gMate4', title: 'Мат в 4 хода', icon: '4️⃣', ex: L5('mateIn4', 'hardest', 'Длинная матовая комбинация. Считайте каждый ответ соперника.', 4) },
+    { id: 'gMate5', title: 'Мат в 5+ ходов', icon: '♾️', ex: L5('mateIn5', 'hardest', 'Очень длинный мат — настоящее испытание расчёта.', 4) },
+    { id: 'gUnder', title: 'Слабое превращение', icon: '🐴', ex: L5('underPromotion', 'hardest', 'Иногда пешку выгоднее превратить <b>не в ферзя</b>, а в коня или ладью!', 4) },
+    { id: 'gMvM', title: 'Мастер против мастера', icon: '⚔️', ex: L5('masterVsMaster', 'hardest', 'Позиции из партий, где играли два мастера.', 4) },
+    { id: 'gSuper', title: 'Супергроссмейстеры', icon: '🏆', ex: L5('superGM', 'hardest', 'Позиции из партий сильнейших шахматистов мира. Вы почти гроссмейстер!', 4) },
+  ] },
+];
+const LESSONS = [];
+COURSE.forEach((u, ui) => u.lessons.forEach((l) => { l.unit = ui; l.index = LESSONS.length; LESSONS.push(l); }));
+
+let learnState = { done: {}, skipTo: 0, xp: 0, streak: 0, lastDay: '' };
+try { Object.assign(learnState, JSON.parse(localStorage.getItem('chess_learn') || '{}')); } catch (e) {}
+const saveLearn = () => { try { localStorage.setItem('chess_learn', JSON.stringify(learnState)); } catch (e) {} };
+const lessonUnlocked = (i) => i === 0 || i <= learnState.skipTo || !!learnState.done[LESSONS[i].id] || !!learnState.done[LESSONS[i - 1].id];
+const nextLessonIndex = () => LESSONS.findIndex((l, i) => !learnState.done[l.id] && lessonUnlocked(i));
+const dayStr = (d = new Date()) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+function currentStreak() { // серия «горит», если занимались сегодня или вчера
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  return learnState.lastDay === dayStr() || learnState.lastDay === dayStr(y) ? learnState.streak : 0;
+}
+
+// Звуки для учёбы
+Object.assign(SFX, {
+  ok() { tone({ f: 660, vol: 0.14, dur: 0.12 }); tone({ f: 990, vol: 0.14, dur: 0.22, at: 0.1 }); },
+  bad() { tone({ type: 'square', f: 180, f2: 140, vol: 0.06, dur: 0.25 }); },
+  star() { tone({ f: 1046, vol: 0.13, dur: 0.18 }); tone({ f: 1568, vol: 0.1, dur: 0.25, at: 0.06 }); },
+  win() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone({ type: 'triangle', f, vol: 0.15, dur: i === 4 ? 0.6 : 0.2, at: i * 0.11 })); },
+});
+
+const learnLayer = document.createElement('div');
+learnLayer.className = 'learn-layer';
+document.querySelector('.board-wrap').appendChild(learnLayer);
+const PRAISE = ['Отлично!', 'Супер!', 'Так держать!', 'Великолепно!', 'Точно в цель!', 'Браво!', 'Красиво!'];
+const praise = () => '✅ ' + PRAISE[Math.floor(Math.random() * PRAISE.length)];
+let L = null; // текущий урок
+
+function showLearnPart(part) { // 'map' | 'lesson' | null
+  $('learnMap').classList.toggle('hidden', part !== 'map');
+  for (const id of ['lessonTop', 'lessonCard']) $(id).classList.toggle('hidden', part !== 'lesson');
+  if (part !== 'lesson') for (const id of ['lessonQuiz', 'lessonDone', 'lessonFeedback']) $(id).classList.add('hidden');
+}
+function showBoard(on) {
+  const w = document.querySelector('.board-wrap');
+  const was = !w.classList.contains('hidden');
+  w.classList.toggle('hidden', !on);
+  if (on && !was) requestAnimationFrame(() => ground.redrawAll());
+}
+
+function renderLearnMap() {
+  const m = $('learnMap'); m.innerHTML = '';
+  const done = LESSONS.filter((l) => learnState.done[l.id]).length;
+  const next = nextLessonIndex();
+  const head = document.createElement('div'); head.className = 'learn-head';
+  head.innerHTML = `<div class="stat">🔥 ${currentStreak()}<small>дней подряд</small></div>
+    <div class="stat">⚡ ${learnState.xp}<small>опыт (XP)</small></div>
+    <div class="stat">📚 ${done}/${LESSONS.length}<small>уроков</small></div>`;
+  m.appendChild(head);
+  if (next >= 0) {
+    const b = document.createElement('button'); b.className = 'main learn-continue';
+    b.textContent = (done ? '▶ Продолжить: ' : '▶ Начать: ') + LESSONS[next].title;
+    b.onclick = () => startLesson(next); m.appendChild(b);
+  } else {
+    const d = document.createElement('div'); d.className = 'card'; d.style.textAlign = 'center';
+    d.innerHTML = '🏆 <b>Курс пройден!</b> Вы прошли путь до гроссмейстера. Уроки можно повторять.'; m.appendChild(d);
+  }
+  const OFFS = [0, 52, 78, 52, 0, -52, -78, -52];
+  COURSE.forEach((u, ui) => {
+    const card = document.createElement('div'); card.className = 'unit'; card.style.background = u.color;
+    card.innerHTML = `<div class="lvl">Блок ${ui + 1} · ${u.level}</div><div class="ut"></div><div class="ud"></div>`;
+    card.querySelector('.ut').textContent = u.title; card.querySelector('.ud').textContent = u.desc;
+    const first = u.lessons[0].index;
+    if (!lessonUnlocked(first)) {
+      const s = document.createElement('button'); s.className = 'skip'; s.textContent = '⏩ Я это знаю — начать отсюда';
+      s.onclick = async () => {
+        if (!(await askConfirm(`Открыть блок «${u.title}» и все блоки до него?`))) return;
+        learnState.skipTo = Math.max(learnState.skipTo, first); saveLearn(); renderLearnMap();
+      };
+      card.appendChild(s);
+    }
+    m.appendChild(card);
+    const path = document.createElement('div'); path.className = 'path';
+    u.lessons.forEach((l, li) => {
+      const wrap = document.createElement('div'); wrap.className = 'node-wrap';
+      wrap.style.transform = `translateX(${OFFS[li % OFFS.length]}px)`;
+      const n = document.createElement('button'); n.className = 'node'; n.style.setProperty('--node', u.color);
+      const open = lessonUnlocked(l.index), st = learnState.done[l.id];
+      if (!open) n.classList.add('locked');
+      if (l.index === next) { n.classList.add('current'); n.id = 'learnCurrent'; }
+      n.textContent = open ? l.icon : '🔒';
+      if (st) { const bd = document.createElement('span'); bd.className = 'badge'; bd.textContent = '★'.repeat(st); n.appendChild(bd); }
+      n.onclick = () => { if (open) startLesson(l.index); else setInfo(''), haptic('light'); };
+      const lab = document.createElement('div'); lab.className = 'node-label'; lab.textContent = l.title;
+      wrap.append(n, lab); path.appendChild(wrap);
+    });
+    m.appendChild(path);
+  });
+}
+function openLearnMap(scroll = true) {
+  L = null; learnLayer.innerHTML = ''; fxReset();
+  showLearnPart('map'); showBoard(false); renderLearnMap();
+  if (scroll) requestAnimationFrame(() => { const c = $('learnCurrent'); if (c) c.scrollIntoView({ block: 'center' }); });
+}
+
+function startLesson(i) {
+  const lesson = LESSONS[i], queue = [];
+  for (const ex of lesson.ex) {
+    if (ex.type === 'lichess') for (let k = 0; k < ex.count; k++) queue.push({ type: 'lpuzzle', angle: ex.angle, difficulty: ex.difficulty });
+    else queue.push(ex);
+  }
+  L = { lesson, queue, pos: 0, base: queue.length, hearts: 3, mistakes: 0, token: 0 };
+  showLearnPart('lesson'); window.scrollTo(0, 0); runEx();
+}
+function updateLessonBar() {
+  $('lessonProg').style.width = (100 * Math.min(L.pos, L.base) / L.base) + '%';
+  $('lessonHearts').textContent = '❤️ ' + L.hearts;
+}
+function setLessonText(html) { $('lessonText').innerHTML = html; }
+function hideFb() { $('lessonFeedback').classList.add('hidden'); }
+function showFb(kind, text, btn, onClick) {
+  const fb = $('lessonFeedback'); fb.className = 'feedback ' + kind;
+  $('lessonFbText').innerHTML = text || ''; $('lessonFbText').classList.toggle('hidden', !text);
+  $('lessonFbBtn').textContent = btn; $('lessonFbBtn').onclick = onClick;
+  fb.classList.remove('hidden');
+  requestAnimationFrame(() => fb.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+}
+function loseHeart() { // false — если сердечки кончились и урок провален
+  L.hearts--; L.mistakes++; updateLessonBar(); SFX.bad(); haptic('heavy');
+  if (L.hearts <= 0) { failLesson(); return false; }
+  return true;
+}
+function runEx() {
+  L.token++; L.chess = null; L.star = null; L.locked = false;
+  const ex = L.queue[L.pos];
+  hideFb(); $('lessonQuiz').classList.add('hidden'); $('lessonDone').classList.add('hidden');
+  $('lessonCard').classList.remove('hidden'); $('lessonReset').classList.add('hidden');
+  learnLayer.innerHTML = ''; ground.setAutoShapes([]); fxReset(); updateLessonBar();
+  ({ info: exInfo, quiz: exQuiz, stars: exStars, capture: exStars, lpuzzle: exLichess, play: exPlay }[ex.type] || exChess)(ex);
+}
+function nextEx() { L.pos++; if (L.pos >= L.queue.length) finishLesson(); else runEx(); }
+function staticBoard(fen, marks, arrows) {
+  let c = null;
+  try { c = new Chess(fen); } catch (e) {} // пустая доска без королей — chess.js её не принимает, это нормально
+  ground.set({ fen, orientation: 'white', turnColor: c ? colorName(c.turn()) : 'white', lastMove: undefined,
+    check: c && c.inCheck() ? colorName(c.turn()) : false, movable: { color: undefined, dests: new Map() } });
+  ground.setAutoShapes([...(marks || []).map((s) => ({ orig: s, brush: 'green' })),
+    ...(arrows || []).map(([a, b]) => ({ orig: a, dest: b, brush: 'green' }))]);
+}
+function exInfo(ex) {
+  setLessonText(ex.text);
+  if (ex.fen) { showBoard(true); staticBoard(ex.fen, ex.marks, ex.arrows); } else showBoard(false);
+  showFb('neutral', '', 'Понятно', nextEx);
+}
+function exQuiz(ex) {
+  setLessonText(ex.q);
+  if (ex.fen) { showBoard(true); staticBoard(ex.fen, ex.marks); } else showBoard(false);
+  const box = $('lessonQuiz'); box.innerHTML = ''; box.classList.remove('hidden');
+  const order = ex.opts.map((_, i) => i).sort(() => Math.random() - 0.5);
+  const btns = [];
+  for (const i of order) {
+    const b = document.createElement('button'); b.textContent = ex.opts[i]; btns[i] = b;
+    b.onclick = () => {
+      for (const x of btns) if (x) x.disabled = true;
+      if (i === ex.a) { b.classList.add('right'); SFX.ok(); showFb('ok', praise() + (ex.why ? ' ' + ex.why : ''), 'Дальше', nextEx); }
+      else {
+        b.classList.add('wrong'); btns[ex.a].classList.add('right');
+        if (!loseHeart()) return;
+        L.queue.push(ex); // ошибку повторим в конце урока, как в Duolingo
+        showFb('bad', `❌ Правильно: «${ex.opts[ex.a]}».` + (ex.why ? ' ' + ex.why : ''), 'Дальше', nextEx);
+      }
+    };
+    box.appendChild(b);
+  }
+}
+
+// --- Звёздочки и «побей все фигуры»: одна белая фигура на почти пустой доске ---
+const sqXY = (s) => [s.charCodeAt(0) - 97, +s[1] - 1];
+const xySq = (x, y) => String.fromCharCode(97 + x) + (y + 1);
+function boardFen(map) {
+  const rows = [];
+  for (let r = 8; r >= 1; r--) {
+    let row = '', e = 0;
+    for (let f = 0; f < 8; f++) { const p = map[String.fromCharCode(97 + f) + r]; if (p) { if (e) { row += e; e = 0; } row += p; } else e++; }
+    rows.push(row + (e || ''));
+  }
+  return rows.join('/');
+}
+function starDests(st) {
+  const [f, r] = sqXY(st.pos), res = [];
+  const inb = (x, y) => x >= 0 && x < 8 && y >= 0 && y < 8;
+  const occ = (x, y) => st.enemies.has(xySq(x, y));
+  const slide = (dirs) => { for (const [dx, dy] of dirs) { let x = f + dx, y = r + dy; while (inb(x, y)) { res.push(xySq(x, y)); if (occ(x, y)) break; x += dx; y += dy; } } };
+  const step = (dirs) => { for (const [dx, dy] of dirs) if (inb(f + dx, r + dy)) res.push(xySq(f + dx, r + dy)); };
+  const ORTH = [[1, 0], [-1, 0], [0, 1], [0, -1]], DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+  switch (st.piece) {
+    case 'R': slide(ORTH); break;
+    case 'B': slide(DIAG); break;
+    case 'Q': slide([...ORTH, ...DIAG]); break;
+    case 'K': step([...ORTH, ...DIAG]); break;
+    case 'N': step([[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]]); break;
+    case 'P':
+      if (inb(f, r + 1) && !occ(f, r + 1)) { res.push(xySq(f, r + 1)); if (r === 1 && !occ(f, 3)) res.push(xySq(f, 3)); }
+      for (const dx of [-1, 1]) if (inb(f + dx, r + 1) && occ(f + dx, r + 1)) res.push(xySq(f + dx, r + 1));
+      break;
+  }
+  return new Map([[st.pos, res]]);
+}
+function renderStars() {
+  const st = L.star, map = { [st.pos]: st.piece };
+  for (const e of st.enemies) map[e] = 'p';
+  ground.set({ fen: boardFen(map), orientation: 'white', turnColor: 'white', lastMove: st.last, check: false,
+    movable: { color: st.finished ? undefined : 'white', dests: st.finished ? new Map() : starDests(st) } });
+  learnLayer.innerHTML = '';
+  const size = learnLayer.clientWidth / 8;
+  for (const s of st.stars) {
+    const [x, y] = sqXY(s), d = document.createElement('div'); d.className = 'lstar';
+    d.style.left = x * 12.5 + '%'; d.style.top = (7 - y) * 12.5 + '%'; d.style.fontSize = (size * 0.55) + 'px';
+    d.textContent = '⭐'; learnLayer.appendChild(d);
+  }
+}
+function exStars(ex) {
+  setLessonText(ex.text + ' <span class="info" id="starMoves"></span>');
+  $('lessonReset').classList.remove('hidden'); $('lessonReset').onclick = () => runEx();
+  showBoard(true);
+  L.star = { piece: ex.piece, pos: ex.from, stars: new Set(ex.stars || []), enemies: new Set(ex.enemies || []), moves: 0 };
+  requestAnimationFrame(renderStars);
+}
+function starMove(from, to) {
+  const st = L.star; st.pos = to; st.moves++; st.last = [from, to];
+  if (st.enemies.has(to)) { st.enemies.delete(to); setTimeout(() => fxExplosion(to, 'p', 'b'), 120); SFX.p(); }
+  else if (st.stars.has(to)) { st.stars.delete(to); SFX.star(); haptic('light'); }
+  else SFX.move();
+  if (st.piece === 'P' && to[1] === '8') { st.piece = 'Q'; SFX.promote(); }
+  const left = st.stars.size + st.enemies.size;
+  if (!left) st.finished = true;
+  renderStars();
+  const sm = $('starMoves'); if (sm) sm.textContent = `· ходов: ${st.moves}`;
+  if (!left) { SFX.ok(); showFb('ok', `${praise()} Ходов: ${st.moves}.`, 'Дальше', nextEx); }
+}
+
+// --- Упражнения с настоящими правилами (chess.js) ---
+function syncChessEx(lastMove) {
+  const c = L.chess, canMove = !L.locked && c.turn() === L.color && !c.isGameOver();
+  ground.set({ fen: c.fen(), orientation: colorName(L.color), turnColor: colorName(c.turn()), lastMove,
+    check: c.inCheck() ? colorName(c.turn()) : false,
+    movable: { color: canMove ? colorName(L.color) : undefined, dests: canMove ? toDests(c) : new Map() } });
+  fxSync(c);
+}
+function setupChessEx(fen, lastMove) {
+  L.chess = new Chess(fen); L.startFen = fen; L.color = L.chess.turn(); L.locked = false;
+  fxReset(); showBoard(true); requestAnimationFrame(() => syncChessEx(lastMove));
+}
+function exChess(ex) { setLessonText(ex.text); setupChessEx(ex.fen); }
+function retryButton(text) {
+  showFb('bad', text, 'Ещё раз', () => { hideFb(); runEx(); });
+}
+async function onLearnMove(from, to) {
+  if (!L) return;
+  const ex = L.queue[L.pos];
+  if (L.star) return starMove(from, to);
+  if (!L.chess || L.locked) return;
+  const c = L.chess;
+  let promotion;
+  if (needsPromotion(c, from, to)) promotion = await askPromotion(c.turn());
+  let mv;
+  try { mv = c.move({ from, to, promotion }); } catch (e) { syncChessEx(); return; }
+  const uci = mv.from + mv.to + (mv.promotion || '');
+  if (ex.type === 'play') return playMove(ex, mv);
+  if (ex.type === 'lpuzzle') return puzzleExMove(mv, uci);
+  const ok = ex.type === 'moves' ? ex.accept.some((a) => uci.startsWith(a))
+    : ex.type === 'mate' ? c.isCheckmate() : ex.type === 'check' ? c.inCheck()
+    : ex.type === 'promote' ? !!mv.promotion : true; // escape — любой разрешённый ход спасает от шаха
+  L.locked = true; syncChessEx([mv.from, mv.to]);
+  if (ok) { SFX.ok(); showFb('ok', praise() + (ex.why ? ' ' + ex.why : ''), 'Дальше', nextEx); }
+  else if (loseHeart()) retryButton('❌ ' + (ex.hint || 'Не то. Попробуйте ещё раз!'));
+}
+
+// --- Доиграть против компьютера (базовые маты) ---
+function exPlay(ex) {
+  L.moves = 0;
+  setLessonText(ex.text + ` <span class="info" id="playMoves">Ходов: 0 из ${ex.limit}</span>`);
+  setupChessEx(ex.fen);
+}
+async function playMove(ex, mv) {
+  const c = L.chess; L.moves++;
+  $('playMoves').textContent = `Ходов: ${L.moves} из ${ex.limit}`;
+  L.locked = true; syncChessEx([mv.from, mv.to]);
+  if (c.isCheckmate()) { SFX.ok(); showFb('ok', `${praise()} Мат за ${L.moves} ход(ов)!`, 'Дальше', nextEx); return; }
+  if (c.isGameOver()) { if (loseHeart()) retryButton('❌ Это пат или ничья — мат не получился. Оставляйте королю свободное поле!'); return; }
+  if (L.moves >= ex.limit) { if (loseHeart()) retryButton(`❌ Не уложились в ${ex.limit} ходов. Попробуйте прижимать короля быстрее.`); return; }
+  const tok = L.token;
+  const res = await engine.analyse(c.fen(), { skill: 20, movetime: 300 });
+  if (!L || tok !== L.token) return;
+  await new Promise((r) => setTimeout(r, 250));
+  if (!L || tok !== L.token) return;
+  let reply = null;
+  if (res.best) { try { reply = c.move(uciToMove(res.best)); } catch (e) {} }
+  L.locked = false; syncChessEx(reply ? [reply.from, reply.to] : undefined);
+  if (c.isGameOver()) { if (loseHeart()) retryButton('❌ Партия закончилась без мата. Попробуйте ещё раз.'); }
+}
+
+// --- Задачи Lichess по теме ---
+async function fetchPuzzleBy(angle, difficulty) {
+  const r = await fetch(`https://lichess.org/api/puzzle/next?angle=${angle}&difficulty=${difficulty}`, { headers: { Accept: 'application/json' } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  const chess = new Chess();
+  for (const san of j.game.pgn.trim().split(/\s+/)) chess.move(san);
+  return { fen: chess.fen(), solution: j.puzzle.solution, rating: j.puzzle.rating,
+    lastMove: chess.history({ verbose: true }).slice(-1)[0] };
+}
+async function exLichess(ex) {
+  const tok = L.token;
+  setLessonText('Загружаю задачу…'); showBoard(true);
+  let p;
+  try { p = await fetchPuzzleBy(ex.angle, ex.difficulty); }
+  catch (e) {
+    if (!L || tok !== L.token) return;
+    showFb('bad', 'Нет связи с Lichess — задачи по темам загружаются из интернета.', 'Пропустить', nextEx); return;
+  }
+  if (!L || tok !== L.token) return;
+  const turn = p.fen.split(' ')[1];
+  L.pz = { solution: p.solution, step: 0 };
+  setLessonText(`<b>Ход ${turn === 'w' ? 'белых' : 'чёрных'}.</b> Найдите лучший ход! <span class="info">Рейтинг задачи: ${p.rating}</span>`);
+  setupChessEx(p.fen, p.lastMove ? [p.lastMove.from, p.lastMove.to] : undefined);
+}
+function puzzleExMove(mv, uci) {
+  const c = L.chess, pzl = L.pz;
+  if (uci === pzl.solution[pzl.step] || c.isCheckmate()) {
+    pzl.step++;
+    if (c.isCheckmate() || pzl.step >= pzl.solution.length) {
+      L.locked = true; syncChessEx([mv.from, mv.to]); SFX.ok();
+      showFb('ok', praise() + ' Задача решена.', 'Дальше', nextEx); return;
+    }
+    L.locked = true; syncChessEx([mv.from, mv.to]);
+    const tok = L.token;
+    setTimeout(() => {
+      if (!L || tok !== L.token) return;
+      const reply = c.move(uciToMove(pzl.solution[pzl.step])); pzl.step++;
+      L.locked = false; syncChessEx([reply.from, reply.to]);
+    }, 500);
+    return;
+  }
+  L.locked = true; syncChessEx([mv.from, mv.to]);
+  if (!loseHeart()) return;
+  showFb('bad', '❌ Не то. Подумайте ещё — какие у соперника угрозы и где слабые места?', 'Ещё раз', () => {
+    hideFb(); c.undo(); L.locked = false; syncChessEx();
+  });
+}
+
+function finishLesson() {
+  const stars = L.mistakes === 0 ? 3 : L.mistakes === 1 ? 2 : 1;
+  const xp = 10 + L.hearts * 2 + (stars === 3 ? 5 : 0);
+  const id = L.lesson.id, first = !learnState.done[id];
+  learnState.done[id] = Math.max(learnState.done[id] || 0, stars);
+  learnState.xp += xp;
+  const today = dayStr(), y = new Date(); y.setDate(y.getDate() - 1);
+  if (learnState.lastDay !== today) { learnState.streak = learnState.lastDay === dayStr(y) ? learnState.streak + 1 : 1; learnState.lastDay = today; }
+  saveLearn();
+  $('lessonProg').style.width = '100%';
+  learnLayer.innerHTML = ''; showBoard(false); hideFb();
+  $('lessonCard').classList.add('hidden'); $('lessonQuiz').classList.add('hidden');
+  const d = $('lessonDone'); d.classList.remove('hidden');
+  d.innerHTML = `<div style="font-size:56px">🎉</div><div class="big">Урок пройден!</div>
+    <div class="stars">${'⭐'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
+    <div><span class="xp">⚡ +${xp} XP</span><span class="xp">🔥 ${learnState.streak} дн.</span></div>
+    <div class="info">${stars === 3 ? 'Без единой ошибки!' : first ? 'Можно перепройти на 3 звезды.' : ''}</div>`;
+  const b = document.createElement('button'); b.className = 'main learn-continue'; b.style.marginTop = '14px';
+  b.textContent = 'Продолжить'; b.onclick = () => openLearnMap(); d.appendChild(b);
+  SFX.win(); haptic('heavy');
+}
+function failLesson() {
+  const idx = L.lesson.index;
+  L.token++; L.locked = true;
+  learnLayer.innerHTML = ''; showBoard(false); hideFb();
+  $('lessonCard').classList.add('hidden'); $('lessonQuiz').classList.add('hidden');
+  const d = $('lessonDone'); d.classList.remove('hidden');
+  d.innerHTML = `<div style="font-size:56px">💔</div><div class="big">Сердечки закончились</div>
+    <div class="info">Не страшно — каждая ошибка учит. Попробуйте ещё раз!</div>`;
+  const row = document.createElement('div'); row.className = 'row'; row.style.marginTop = '14px';
+  const again = document.createElement('button'); again.className = 'main'; again.textContent = 'Начать заново'; again.onclick = () => startLesson(idx);
+  const map = document.createElement('button'); map.textContent = 'К карте'; map.onclick = () => openLearnMap();
+  row.append(again, map); d.appendChild(row);
+}
+$('lessonExit').onclick = async () => {
+  if (L && L.pos > 0 && $('lessonDone').classList.contains('hidden') && !(await askConfirm('Выйти из урока? Прогресс этого урока не сохранится.'))) return;
+  openLearnMap();
+};
+
 // ================= ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК =================
 function setMode(m) {
+  const wasLearn = mode === 'learn';
   mode = m;
-  const play = m === 'play';
-  $('tabPlay').classList.toggle('active', play);
-  $('tabPuzzle').classList.toggle('active', !play);
-  for (const id of ['playControls', 'playButtons', 'evalbarWrap']) $(id).classList.toggle('hidden', !play);
-  for (const id of ['puzzleControls', 'puzzleButtons']) $(id).classList.toggle('hidden', play);
+  $('tabPlay').classList.toggle('active', m === 'play');
+  $('tabPuzzle').classList.toggle('active', m === 'puzzle');
+  $('tabFriend').classList.toggle('active', m === 'friend');
+  $('tabLearn').classList.toggle('active', m === 'learn');
+  for (const id of ['playControls', 'playButtons', 'playExtra', 'evalbarWrap']) $(id).classList.toggle('hidden', m !== 'play');
+  for (const id of ['puzzleControls', 'puzzleButtons']) $(id).classList.toggle('hidden', m !== 'puzzle');
+  for (const id of ['friendControls', 'friendButtons']) $(id).classList.toggle('hidden', m !== 'friend');
+  $('movesCard').classList.toggle('hidden', m === 'puzzle' || m === 'learn');
+  for (const id of ['status', 'info']) $(id).classList.toggle('hidden', m === 'learn');
   setInfo('');
-  if (play) { reviewing = false; $('btnBackToGame').classList.add('hidden'); syncBoard(); }
-  else { renderPzStats(); nextPuzzle(); }
+  if (m === 'learn') { renderPlates(); openLearnMap(); return; }
+  if (wasLearn) { L = null; learnLayer.innerHTML = ''; showLearnPart(null); showBoard(true); }
+  renderPlates();
+  if (m === 'play') { reviewing = false; $('btnBackToGame').classList.add('hidden'); syncBoard(); }
+  else if (m === 'puzzle') { renderPzStats(); nextPuzzle(); }
+  else renderFriend();
 }
 
 $('tabPlay').onclick = () => setMode('play');
 $('tabPuzzle').onclick = () => setMode('puzzle');
+$('tabFriend').onclick = () => setMode('friend');
+$('tabLearn').onclick = () => setMode('learn');
 $('btnNew').onclick = newGame;
 $('btnUndo').onclick = undoMove;
 $('btnHint').onclick = showHint;
@@ -644,7 +2308,7 @@ $('btnBackToGame').onclick = backToGame;
 $('btnNextPuzzle').onclick = nextPuzzle;
 $('btnPuzzleHint').onclick = puzzleHint;
 $('btnSolution').onclick = puzzleSolution;
-$('level').onchange = saveGame;
+$('level').onchange = () => { saveGame(); renderPlates(); };
 
 // Старт: продолжаем сохранённую партию или начинаем новую
 if (loadGame()) {
@@ -654,7 +2318,14 @@ if (loadGame()) {
 } else {
   newGame();
 }
-window.__chess = { get game() { return game; }, engine, get pz() { return pz; } }; // для отладки
+// Открыли ссылку-приглашение друга → сразу подключаемся к его игре
+{
+  let joinCode = new URLSearchParams(location.search).get('join');
+  const sp = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
+  if (!joinCode && sp && sp.startsWith('join_')) joinCode = sp.slice(5);
+  if (joinCode && /^[a-z0-9]{4,12}$/.test(joinCode)) { setMode('friend'); joinGame(joinCode); }
+}
+window.__chess = { get game() { return game; }, engine, get pz() { return pz; }, net, get rating() { return rating; }, SFX, LESSONS, startLesson, get L() { return L; } }; // для отладки
 </script>
 </body>
 </html>
