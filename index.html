@@ -111,10 +111,17 @@
   .player-bar .pinfo { margin-left: auto; color: var(--hint); font-size: 13px; white-space: nowrap; }
   /* шахматные часы у имени */
   .player-bar { position: relative; }
-  .pclock { flex: 0 0 auto; min-width: 64px; text-align: center; font: 700 17px/1 ui-monospace, 'Consolas', monospace;
-    padding: 6px 8px; border-radius: 8px; background: rgba(127, 127, 127, .16); color: var(--hint); font-variant-numeric: tabular-nums; }
-  .pclock.on { background: rgba(255, 46, 180, .22); color: #ffe3f6;
-    box-shadow: 0 0 0 1.5px #ff5ad9, 0 0 10px rgba(255, 40, 200, .65); }
+  /* часы по центру таблички */
+  .pclock { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1;
+    min-width: 76px; text-align: center; font: 700 18px/1 ui-monospace, 'Consolas', monospace;
+    padding: 6px 10px; border-radius: 10px; font-variant-numeric: tabular-nums;
+    background: rgba(40, 10, 40, .55); color: #f3c6e6; text-shadow: 0 0 6px rgba(255, 60, 200, .55);
+    box-shadow: 0 0 0 1px rgba(255, 90, 217, .45), 0 0 8px rgba(255, 40, 200, .25); transition: box-shadow .25s, background .25s; }
+  .pclock.on { background: rgba(255, 46, 180, .24); color: #fff0fa; text-shadow: 0 0 8px #ff3cc8;
+    box-shadow: 0 0 0 2px #ff5ad9, 0 0 14px 2px rgba(255, 40, 200, .8), 0 0 28px rgba(255, 40, 200, .35); }
+  .player-bar:has(.pclock:not(.hidden)) .pname { max-width: calc(50% - 88px); }
+  .player-bar:has(.pclock:not(.hidden)) .pname-input { max-width: calc(50% - 130px); min-width: 0; }
+  .player-bar:has(.pclock:not(.hidden)) .pinfo { max-width: calc(50% - 50px); overflow: hidden; text-overflow: ellipsis; }
   .pclock.low { color: #fff; background: rgba(255, 34, 56, .45); box-shadow: 0 0 0 1.5px #ff2238, 0 0 12px rgba(255, 34, 56, .8); }
   .pclock.low.on { animation: clockPulse 1s ease-in-out infinite; }
   @keyframes clockPulse { 50% { box-shadow: 0 0 0 1.5px #ff2238, 0 0 22px rgba(255, 34, 56, 1); } }
