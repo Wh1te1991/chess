@@ -319,7 +319,7 @@
   <div id="friendControls" class="hidden">
     <div class="card" style="margin:0 0 8px" id="friendLobby">
       <div id="friendText" style="margin-bottom:6px">Пригласите друга из Telegram: он откроет ссылку, и вы сыграете вдвоём.
-        <span class="info">Оба должны держать приложение открытым во время партии.</span></div>
+        <span class="info">Если кто-то свернёт или закроет приложение — партия сохранится и продолжится, когда он вернётся (часы при этом на паузе).</span></div>
       <div class="row"><label class="small">Время</label><select id="tcFriend" class="tc-select"></select></div>
       <button id="btnInvite" class="main" style="width:100%">📨 Пригласить друга</button>
       <button id="btnRejoin" class="hidden" style="width:100%;margin-top:6px">🔄 Переподключиться</button>
@@ -708,7 +708,7 @@ function friendFlag(loser, tell) {
 function clockTick() {
   if (pclock && pclock.run && !pclock.flag && !game.isGameOver() && clockLeft(pclock, pclock.run) <= 0) playFlag(pclock.run);
   const c = net.clock;
-  if (c && c.run && !c.flag && net.game && !net.over && !net.game.isGameOver()) {
+  if (c && c.run && !c.flag && net.connected && net.game && !net.over && !net.game.isGameOver()) {
     const left = clockLeft(c, c.run);
     if (c.run === net.color && left <= 0) friendFlag(net.color, true);           // у меня кончилось время
     else if (c.run !== net.color && left <= -2500) friendFlag(c.run, true);       // соперник молчит, хотя его время вышло
@@ -1662,8 +1662,50 @@ const BOT_APP_LINK = 'https://t.me/fellows_chess_bot'; // бот с главны
 const net = {
   peer: null, conn: null, role: null, code: null, connected: false,
   game: null, color: 'w', oppName: 'Друг', over: null, clock: null,
+  gid: null,        // постоянный id гостя (чтобы создатель узнал вернувшегося друга)
+  guestGid: null,   // id гостя, который играет в этой партии (у создателя)
+  lastSeen: 0, tries: 0, retryTimer: null, pausedRun: null,
   send(msg) { try { if (this.conn && this.conn.open) this.conn.send(msg); } catch (e) {} },
 };
+// Партия с другом сохраняется: если Telegram свернули или закрыли — после возврата связь восстановится сама
+const FRIEND_KEY = 'chess_friend';
+function saveFriend() {
+  try {
+    if (!net.role || !net.code) { localStorage.removeItem(FRIEND_KEY); return; }
+    localStorage.setItem(FRIEND_KEY, JSON.stringify({
+      role: net.role, code: net.code, gid: net.gid, guestGid: net.guestGid,
+      pgn: net.game ? net.game.pgn() : null, color: net.color, oppName: net.oppName, over: net.over,
+      clock: clockSnap(net.clock), paused: net.pausedRun || (net.clock && net.clock.run) || null, ts: Date.now(),
+    }));
+  } catch (e) {}
+}
+function loadFriend() {
+  try {
+    const s = JSON.parse(localStorage.getItem(FRIEND_KEY) || 'null');
+    return s && s.role && s.code && Date.now() - s.ts < 6 * 3600e3 ? s : null;
+  } catch (e) { return null; }
+}
+const friendFinished = () => !!net.game && (!!net.over || net.game.isGameOver());
+// Пока нет связи, часы стоят — никто не проигрывает по времени из-за обрыва
+function pauseFriendClock() {
+  const c = net.clock;
+  if (c && c.run && !c.flag) { net.pausedRun = c.run; clockStop(c); }
+}
+function resumeFriendClock() {
+  const c = net.clock;
+  if (c && !c.run && net.pausedRun && !c.flag && net.game && !friendFinished()) { c.run = net.pausedRun; c.since = Date.now(); }
+  net.pausedRun = null;
+}
+function sendSync() {
+  if (!net.game) return;
+  net.send({ t: 'sync', pgn: net.game.pgn(), color: net.color === 'w' ? 'b' : 'w', clock: clockSnap(net.clock) });
+}
+// Проверка связи: каждые 4 секунды «пинг»; 15 секунд тишины — связь считается потерянной
+setInterval(() => {
+  if (!net.connected) return;
+  net.send({ t: 'ping' });
+  if (Date.now() - net.lastSeen > 15000) dropConn();
+}, 4000);
 let peerLoading = null;
 function loadPeer() {
   if (window.Peer) return Promise.resolve();
@@ -1688,71 +1730,165 @@ function showLobby(state) { // 'idle' | 'waiting' | 'connecting' | 'lost' | 'hid
 }
 function closeNet() {
   try { net.conn && net.conn.close(); } catch (e) {}
+  try { net.pending && net.pending.close(); } catch (e) {}
   try { net.peer && net.peer.destroy(); } catch (e) {}
-  net.peer = null; net.conn = null; net.connected = false;
+  net.peer = null; net.conn = null; net.pending = null; net.connected = false;
 }
 
+// ---- Создатель игры ----
 async function hostGame() {
+  clearTimeout(net.retryTimer);
   closeNet();
   net.role = 'host'; net.code = randomCode(); net.game = null; net.over = null; net.oppName = 'Друг';
-  showLobby('connecting'); friendMsg('Готовлю приглашение…'); renderFriend();
+  net.guestGid = null; net.pausedRun = null; net.clock = null;
+  saveFriend();
+  startHostPeer();
+}
+async function startHostPeer() {
+  clearTimeout(net.retryTimer);
+  if (net.peer) { try { net.peer.destroy(); } catch (e) {} net.peer = null; }
+  if (!net.game) { showLobby('connecting'); friendMsg('Готовлю приглашение…'); }
+  renderFriend();
   try { await loadPeer(); } catch (e) { showLobby('idle'); friendMsg('Не удалось загрузить модуль связи. Проверьте интернет.'); return; }
+  if (net.role !== 'host') return;
   const peer = new window.Peer(ID_PREFIX + net.code);
   net.peer = peer;
   peer.on('open', () => {
+    if (net.peer !== peer) return;
     $('inviteLink').value = inviteLink(net.code);
-    showLobby('waiting'); friendMsg('Отправьте ссылку другу.');
+    if (!net.connected) {
+      showLobby('waiting');
+      friendMsg(net.game ? `Ждём, когда ${net.oppName} вернётся. Можно отправить ссылку ещё раз.` : 'Отправьте ссылку другу.');
+    }
   });
   peer.on('connection', (conn) => {
-    if (net.connected) { conn.on('open', () => { conn.send({ t: 'busy' }); setTimeout(() => conn.close(), 500); }); return; }
-    attachConn(conn);
+    if (net.peer !== peer) return;
+    const gid = conn.metadata && conn.metadata.gid;
+    // В идущей партии пускаем только того же друга (он мог переподключиться), чужих — нет
+    if (net.game && !friendFinished() && net.guestGid && gid && gid !== net.guestGid) {
+      conn.on('open', () => { conn.send({ t: 'busy' }); setTimeout(() => conn.close(), 500); });
+      return;
+    }
+    attachConn(conn); // старое «зависшее» соединение заменится, когда откроется новое
   });
-  peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} });
-  peer.on('error', (e) => { if (e.type !== 'peer-unavailable') friendMsg('Ошибка связи: ' + e.type + '. Попробуйте ещё раз.'); });
-}
-
-async function joinGame(code) {
-  closeNet();
-  net.role = 'guest'; net.code = code; net.over = null;
-  showLobby('connecting'); friendMsg('Подключаюсь к игре друга…'); renderFriend();
-  try { await loadPeer(); } catch (e) { showLobby('lost'); friendMsg('Не удалось загрузить модуль связи. Проверьте интернет.'); return; }
-  const peer = new window.Peer();
-  net.peer = peer;
-  peer.on('open', () => attachConn(peer.connect(ID_PREFIX + code, { reliable: true })));
+  peer.on('disconnected', () => {
+    if (net.peer !== peer || peer.destroyed) return;
+    net.retryTimer = setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch (e) {} }, 1500);
+  });
   peer.on('error', (e) => {
-    showLobby('lost');
-    friendMsg(e.type === 'peer-unavailable'
-      ? 'Игра не найдена: друг закрыл приложение или ссылка устарела. Попросите новое приглашение.'
-      : 'Ошибка связи: ' + e.type + '. Нажмите «Переподключиться».');
+    if (net.peer !== peer || e.type === 'peer-unavailable') return;
+    // 'unavailable-id' — сервер ещё помнит прошлое подключение (приложение только что открыли заново): пробуем снова
+    friendMsg(e.type === 'unavailable-id' ? 'Восстанавливаю игру…' : 'Связь прервалась, восстанавливаю…');
+    clearTimeout(net.retryTimer);
+    net.retryTimer = setTimeout(() => { if (net.role === 'host' && net.peer === peer) startHostPeer(); }, e.type === 'unavailable-id' ? 4000 : 2500);
   });
 }
 
+// ---- Гость ----
+async function joinGame(code) {
+  clearTimeout(net.retryTimer);
+  if (net.role !== 'guest' || net.code !== code) { // новая игра — начинаем с чистого листа
+    closeNet();
+    net.game = null; net.over = null; net.clock = null; net.pausedRun = null; net.oppName = 'Друг'; net.tries = 0;
+  }
+  net.role = 'guest'; net.code = code;
+  if (!net.gid) net.gid = randomCode() + randomCode();
+  saveFriend();
+  connectGuest();
+}
+async function connectGuest() {
+  clearTimeout(net.retryTimer);
+  if (net.role !== 'guest' || net.connected) return;
+  showLobby('connecting');
+  friendMsg(net.game ? 'Восстанавливаю связь с соперником…' : 'Подключаюсь к игре друга…');
+  renderFriend();
+  try { await loadPeer(); } catch (e) { retryGuest('Не удалось загрузить модуль связи. Проверьте интернет.'); return; }
+  if (net.role !== 'guest' || net.connected) return;
+  let peer = net.peer;
+  const alive = peer && !peer.destroyed && !peer.disconnected && peer.open;
+  const go = () => {
+    if (net.pending) { try { net.pending.close(); } catch (e) {} } // прошлая попытка больше не нужна
+    net.pending = peer.connect(ID_PREFIX + net.code, { reliable: true, metadata: { gid: net.gid } });
+    attachConn(net.pending);
+  };
+  if (alive) { go(); }
+  else {
+    if (peer) { try { peer.destroy(); } catch (e) {} }
+    peer = new window.Peer();
+    net.peer = peer;
+    peer.on('open', () => { if (net.peer === peer) go(); });
+    peer.on('error', (e) => {
+      if (net.peer !== peer) return;
+      if (e.type !== 'peer-unavailable') { try { peer.destroy(); } catch (x) {} net.peer = null; }
+      retryGuest(e.type === 'peer-unavailable'
+        ? `${net.game ? net.oppName : 'Друг'} сейчас не в игре (свернул Telegram?). Жду и пробую снова…`
+        : 'Связь прервалась, пробую снова…');
+    });
+  }
+  // если за 12 секунд так и не соединились — пробуем заново
+  net.retryTimer = setTimeout(() => { if (net.role === 'guest' && !net.connected) retryGuest('Не получается соединиться, пробую снова…'); }, 12000);
+}
+function retryGuest(msg) {
+  clearTimeout(net.retryTimer);
+  if (net.role !== 'guest' || net.connected) return;
+  net.tries++;
+  if (net.tries > 20) { // ~3 минуты попыток — дальше вручную
+    showLobby('lost');
+    friendMsg('Не удалось восстановить связь. Нажмите «Переподключиться» или попросите новое приглашение.');
+    renderFriend(); return;
+  }
+  friendMsg(msg); renderFriend();
+  net.retryTimer = setTimeout(connectGuest, Math.min(1500 * net.tries, 8000));
+}
+
+// ---- Общее соединение ----
 function attachConn(conn) {
   conn.on('open', () => {
-    net.conn = conn; net.connected = true;
-    net.send({ t: 'hello', name: myDisplayName() });
-    if (net.role === 'host') {
-      if (net.game && !net.over && !net.game.isGameOver() && net.game.history().length)
-      { net.send({ t: 'sync', pgn: net.game.pgn(), color: net.color === 'w' ? 'b' : 'w', clock: clockSnap(net.clock) }); // друг вернулся
-        friendMsg('Соперник вернулся — продолжаем партию.'); }
-      else startFriendGame(Math.random() < 0.5 ? 'w' : 'b');
+    if (net.role === 'guest') {
+      if (conn !== net.pending || (net.conn && net.conn !== conn)) { try { conn.close(); } catch (e) {} return; }
+      net.pending = null;
     }
+    clearTimeout(net.retryTimer);
+    const old = net.conn;
+    net.conn = conn; net.connected = true; net.lastSeen = Date.now(); net.tries = 0;
+    if (old && old !== conn) { try { old.close(); } catch (e) {} } // у создателя: друг переподключился
+    // гость сообщает, кто он и какие ходы у него есть — создатель решит, продолжать или начинать
+    net.send({ t: 'hello', name: myDisplayName(), gid: net.gid, moves: net.role === 'guest' && net.game ? net.game.history() : null });
     showLobby('hidden'); haptic('medium');
-  });
-  conn.on('data', onNetData);
-  conn.on('close', () => {
-    if (net.conn !== conn) return;
-    net.connected = false; net.conn = null;
-    showLobby('lost');
-    friendMsg(net.role === 'host'
-      ? `${net.oppName} отключился. Если он снова откроет ту же ссылку, партия продолжится.`
-      : 'Связь потеряна. Нажмите «Переподключиться».');
     renderFriend();
   });
+  conn.on('data', (msg) => { if (conn !== net.conn) return; net.lastSeen = Date.now(); onNetData(msg); });
+  conn.on('close', () => { if (net.conn === conn) dropConn(); });
+  conn.on('error', () => { if (net.conn === conn) dropConn(); });
 }
+function dropConn() {
+  const conn = net.conn;
+  net.conn = null; net.connected = false;
+  try { conn && conn.close(); } catch (e) {}
+  pauseFriendClock();
+  saveFriend();
+  if (net.role === 'host') {
+    if (net.peer && !net.peer.destroyed) { $('inviteLink').value = inviteLink(net.code); showLobby('waiting'); }
+    else startHostPeer();
+    friendMsg(`${net.oppName} отключился. Часы на паузе — как только он вернётся, партия продолжится.`);
+    renderFriend();
+  } else if (net.role === 'guest') {
+    net.tries = 0;
+    retryGuest('Связь потеряна, восстанавливаю… Часы на паузе.');
+  }
+}
+// Вернулись в приложение (развернули Telegram) — сразу проверяем связь
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { saveFriend(); return; }
+  if (net.role === 'guest' && !net.connected) { net.tries = 0; connectGuest(); }
+  else if (net.role === 'host' && (!net.peer || net.peer.destroyed)) startHostPeer();
+  else if (net.role === 'host' && net.peer.disconnected) { try { net.peer.reconnect(); } catch (e) {} }
+  if (net.connected) net.send({ t: 'ping' });
+});
+window.addEventListener('pagehide', saveFriend);
 
 function startFriendGame(myColor) { // вызывает только создатель игры
-  net.game = new Chess(); net.color = myColor; net.over = null;
+  net.game = new Chess(); net.color = myColor; net.over = null; net.pausedRun = null;
   const tc = $('tcFriend').value; net.clock = newClock(tc);
   net.send({ t: 'start', color: myColor === 'w' ? 'b' : 'w', tc });
   friendMsg((myColor === 'w' ? 'Вы играете белыми — ваш ход.' : 'Вы играете чёрными.') + (net.clock ? ` Время: ${tcLabel(tc)}.` : ''));
@@ -1762,21 +1898,47 @@ function startFriendGame(myColor) { // вызывает только созда�
 function onNetData(msg) {
   if (!msg || typeof msg !== 'object') return;
   switch (msg.t) {
-    case 'hello': case 'name':
+    case 'ping': return;
+    case 'name':
       net.oppName = String(msg.name || 'Друг').slice(0, 20); break;
+    case 'hello':
+      net.oppName = String(msg.name || 'Друг').slice(0, 20);
+      if (net.role !== 'host') break;
+      if (msg.gid) net.guestGid = String(msg.gid);
+      if (net.game) {
+        // у друга мог остаться ход, который не дошёл до обрыва связи — принимаем его
+        const mine = net.game.history(), his = Array.isArray(msg.moves) ? msg.moves : null;
+        if (!friendFinished() && his && his.length > mine.length && mine.every((m, i) => m === his[i])) {
+          for (const san of his.slice(mine.length)) {
+            const mover = net.game.turn();
+            try { net.game.move(san); clockPress(net.clock, mover); net.pausedRun = net.clock && net.clock.run; if (net.clock) clockStop(net.clock); } catch (e) { break; }
+          }
+        }
+        resumeFriendClock();
+        sendSync();
+        friendMsg(friendFinished() ? '' : `${net.oppName} вернулся — продолжаем партию.`);
+      } else startFriendGame(Math.random() < 0.5 ? 'w' : 'b');
+      break;
+    case 'needsync':
+      if (net.role === 'host') sendSync();
+      return;
     case 'start':
-      net.game = new Chess(); net.color = msg.color === 'w' ? 'w' : 'b'; net.over = null;
+      net.game = new Chess(); net.color = msg.color === 'w' ? 'w' : 'b'; net.over = null; net.pausedRun = null;
       net.clock = newClock(msg.tc);
       friendMsg((net.color === 'w' ? 'Вы играете белыми — ваш ход.' : 'Вы играете чёрными. Ждём ход друга.')
         + (net.clock ? ` Время: ${tcLabel(msg.tc)}.` : ''));
       haptic('medium'); break;
     case 'sync':
       net.game = new Chess(); try { net.game.loadPgn(msg.pgn || ''); } catch (e) {}
-      net.color = msg.color === 'w' ? 'w' : 'b'; net.over = null;
+      net.color = msg.color === 'w' ? 'w' : 'b'; net.over = null; net.pausedRun = null;
       net.clock = clockRestore(msg.clock);
-      friendMsg('Связь восстановлена, продолжаем партию.'); break;
+      if (net.game.history().length) friendMsg('Связь восстановлена, продолжаем партию.');
+      break;
     case 'move': {
-      if (!net.game || msg.n !== net.game.history().length) break;
+      if (!net.game || msg.n !== net.game.history().length) { // позиции разошлись — сверяемся с создателем
+        if (net.role === 'host') sendSync(); else net.send({ t: 'needsync' });
+        break;
+      }
       const mover = net.game.turn();
       try { net.game.move(uciToMove(String(msg.uci))); haptic('light'); friendMsg(''); } catch (e) { break; }
       const c = net.clock;
@@ -1791,7 +1953,8 @@ function onNetData(msg) {
       if (net.role === 'host') startFriendGame(net.color === 'w' ? 'b' : 'w');
       break;
     case 'busy':
-      friendMsg('В этой игре уже два игрока.'); closeNet(); showLobby('idle'); break;
+      clearTimeout(net.retryTimer);
+      friendMsg('В этой игре уже два игрока.'); closeNet(); net.role = null; net.code = null; net.game = null; saveFriend(); showLobby('idle'); break;
   }
   renderFriend();
 }
@@ -1841,7 +2004,8 @@ function renderFriend() {
   const finished = !!net.game && (!!net.over || g.isGameOver());
   $('btnResign').disabled = !net.game || !net.connected || finished;
   $('btnRematch').disabled = !net.connected || !finished;
-  $('btnLeave').disabled = !net.peer && !net.game;
+  $('btnLeave').disabled = !net.peer && !net.game && !net.role;
+  saveFriend();
 }
 
 function askConfirm(text) {
@@ -1857,14 +2021,46 @@ function shareInvite() {
   if (tg && tg.openTelegramLink && tg.platform && tg.platform !== 'unknown') tg.openTelegramLink(url);
   else window.open(url, '_blank');
 }
-async function copyInvite() {
-  const link = $('inviteLink').value;
-  try { await navigator.clipboard.writeText(link); friendMsg('Ссылка скопирована — вставьте её в чат другу.'); }
-  catch (e) { $('inviteLink').select(); document.execCommand('copy'); friendMsg('Ссылка скопирована.'); }
+// Копирование, которое работает и внутри Telegram (там navigator.clipboard часто запрещён)
+function copySync(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px';
+    document.body.appendChild(ta);
+    ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return !!ok;
+  } catch (e) { return false; }
 }
+async function copyText(text) {
+  if (copySync(text)) return true; // сразу, пока действует нажатие на кнопку
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await Promise.race([navigator.clipboard.writeText(text), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 1500))]);
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+async function copyInvite() {
+  const link = $('inviteLink').value; if (!link) return;
+  const btn = $('btnCopy');
+  if (await copyText(link)) {
+    haptic('light');
+    btn.textContent = '✅ Скопировано';
+    setTimeout(() => { btn.textContent = '📋 Скопировать'; }, 2000);
+    friendMsg('Ссылка скопирована — вставьте её в чат другу.');
+  } else {
+    const i = $('inviteLink'); i.focus(); i.select(); i.setSelectionRange(0, link.length);
+    friendMsg('Автоматически скопировать не вышло: ссылка выделена — нажмите на неё и удерживайте → «Копировать».');
+  }
+}
+$('inviteLink').onclick = () => { const i = $('inviteLink'); i.select(); i.setSelectionRange(0, i.value.length); };
 
 $('btnInvite').onclick = hostGame;
-$('btnRejoin').onclick = () => net.code && joinGame(net.code);
+$('btnRejoin').onclick = () => { if (net.code) { net.tries = 0; joinGame(net.code); } };
 $('btnShareTg').onclick = shareInvite;
 $('btnCopy').onclick = copyInvite;
 $('btnFlip2').onclick = () => ground.toggleOrientation();
@@ -1878,7 +2074,9 @@ $('btnRematch').onclick = () => {
 };
 $('btnLeave').onclick = async () => {
   if (net.game && !net.over && !net.game.isGameOver() && !(await askConfirm('Выйти из игры с другом?'))) return;
-  closeNet(); net.game = null; net.over = null; net.role = null; net.clock = null;
+  clearTimeout(net.retryTimer);
+  closeNet(); net.game = null; net.over = null; net.role = null; net.code = null; net.clock = null; net.guestGid = null; net.pausedRun = null;
+  saveFriend();
   showLobby('idle'); setInfo(''); renderFriend();
 };
 
@@ -2494,7 +2692,25 @@ if (loadGame()) {
   let joinCode = new URLSearchParams(location.search).get('join');
   const sp = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
   if (!joinCode && sp && sp.startsWith('join_')) joinCode = sp.slice(5);
-  if (joinCode && /^[a-z0-9]{4,12}$/.test(joinCode)) { setMode('friend'); joinGame(joinCode); }
+  const saved = loadFriend();
+  if (joinCode && /^[a-z0-9]{4,12}$/.test(joinCode) && !(saved && saved.role === 'host' && saved.code === joinCode)) {
+    if (saved && saved.role === 'guest' && saved.code === joinCode) restoreFriend(saved); // та же игра — продолжаем
+    setMode('friend'); joinGame(joinCode);
+  } else if (saved && (saved.role === 'host' || !saved.over)) {
+    // Приложение закрылось во время игры с другом (например, после «Отправить в Telegram») — восстанавливаем
+    restoreFriend(saved);
+    setMode('friend');
+    if (net.role === 'host') startHostPeer(); else connectGuest();
+  }
+}
+function restoreFriend(s) {
+  net.role = s.role; net.code = s.code; net.gid = s.gid || null; net.guestGid = s.guestGid || null;
+  net.color = s.color === 'b' ? 'b' : 'w'; net.oppName = s.oppName || 'Друг'; net.over = s.over || null;
+  net.game = null;
+  if (s.pgn != null) { net.game = new Chess(); try { net.game.loadPgn(s.pgn); } catch (e) {} }
+  net.clock = clockRestore(s.clock);
+  if (net.clock) { net.clock.run = null; net.pausedRun = s.paused || null; } // часы на паузе до восстановления связи
+  if (net.role === 'host') $('inviteLink').value = inviteLink(net.code);
 }
 window.__chess = { get game() { return game; }, engine, get pz() { return pz; }, net, get rating() { return rating; }, SFX, LESSONS, startLesson, get L() { return L; }, get pclock() { return pclock; } }; // для отладки
 </script>
